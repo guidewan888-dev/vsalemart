@@ -399,10 +399,12 @@ export function AsyncButton({
   children,
   run,
   className = "btn",
+  disabled = false,
 }: {
   children: ReactNode;
   run: () => Promise<void>;
   className?: string;
+  disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -410,7 +412,7 @@ export function AsyncButton({
     <>
       <button
         className={className}
-        disabled={busy}
+        disabled={busy || disabled}
         onClick={async () => {
           setBusy(true);
           setError("");

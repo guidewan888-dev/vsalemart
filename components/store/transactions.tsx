@@ -37,7 +37,7 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
       quantity: l.quantity,
     })),
     address_id: address,
-    tax_id: tax || null,
+    tax_id: config?.vat_registered ? tax || null : null,
     shipping_id: method,
     coupon,
     key,
@@ -102,26 +102,32 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
         </section>
         <section className="panel stack">
           <h2>3. ใบกำกับภาษี</h2>
-          <label>
-            ข้อมูลผู้ซื้อ
-            <select
-              value={tax}
-              onChange={(e) => {
-                setTax(e.target.value);
-                setSummary(null);
-              }}
-            >
-              <option value="">ไม่ขอใบกำกับภาษีเต็มรูป</option>
-              {taxes?.data?.map((t: Row) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} · {t.tax_id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Link href="/account/tax" className="link small">
-            เพิ่มข้อมูลใบกำกับภาษี →
-          </Link>
+          {config?.vat_registered ? (
+            <>
+              <label>
+                ข้อมูลผู้ซื้อ
+                <select
+                  value={tax}
+                  onChange={(e) => {
+                    setTax(e.target.value);
+                    setSummary(null);
+                  }}
+                >
+                  <option value="">ไม่ขอใบกำกับภาษีเต็มรูป</option>
+                  {taxes?.data?.map((t: Row) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} · {t.tax_id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Link href="/account/tax" className="link small">
+                เพิ่มข้อมูลใบกำกับภาษี →
+              </Link>
+            </>
+          ) : (
+            <p className="small muted">ร้านยังไม่เปิดให้ขอใบกำกับภาษี</p>
+          )}
         </section>
         <section className="panel stack">
           <h2>4. วิธีชำระเงิน</h2>
@@ -181,6 +187,7 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
         )}
         <AsyncButton
           className="btn secondary full"
+          disabled={!config?.checkout_enabled || !shipping.length || !address || !method}
           run={async () => {
             setSummary(null);
             if (!address || !method)
@@ -199,6 +206,7 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
             </p>
             <AsyncButton
               className="btn full"
+              disabled={!config?.checkout_enabled || !shipping.length}
               run={async () => {
                 const result = await api("checkout", {
                   ...payload,
@@ -243,6 +251,27 @@ export function Totals({ order: o }: { order: Row }) {
     </div>
   );
 }
+function OrderBankInstructions({ id, total }: { id: string; total: number }) {
+  const { data, busy, error } = useData("order-payment/" + id);
+  if (busy) return <p className="small muted">กำลังโหลดบัญชีรับเงิน…</p>;
+  if (error || !data?.data)
+    return (
+      <p className="alert error" role="alert">
+        โหลดบัญชีรับเงินไม่สำเร็จ กรุณาติดต่อร้านก่อนโอน
+      </p>
+    );
+  const bank = data.data;
+  return (
+    <div className="alert">
+      <strong>{bank.bank_name} · {bank.bank_account}</strong>
+      <br />
+      ชื่อบัญชี {bank.bank_holder}
+      <br />
+      ยอดโอน {money(total)}
+    </div>
+  );
+}
+
 export function OrderDetail({
   id,
   admin = false,
@@ -253,13 +282,6 @@ export function OrderDetail({
   const { data, error, busy, reload } = useData(
     (admin ? "admin/" : "") + "orders/" + id,
   );
-  const [config, setConfig] = useState<Row | null>(null);
-  useEffect(() => {
-    fetch("/api/store/config")
-      .then((r) => r.json())
-      .then((r) => setConfig(r.config))
-      .catch(() => {});
-  }, []);
   if (busy) return <div className="skeleton" />;
   if (error) return <p className="alert error">{error}</p>;
   const o = data?.data;
@@ -367,15 +389,7 @@ export function OrderDetail({
         ["pending", "rejected"].includes(o.payment_status) && (
           <section className="panel stack">
             <h2>ชำระเงินและแนบสลิป</h2>
-            <div className="alert">
-              <strong>
-                {config?.bank_name} · {config?.bank_account}
-              </strong>
-              <br />
-              ชื่อบัญชี {config?.bank_holder}
-              <br />
-              ยอดโอน {money(o.total)}
-            </div>
+            <OrderBankInstructions id={id} total={o.total} />
             <SlipUpload order={o} onDone={reload} />
             <AsyncButton
               className="btn ghost"

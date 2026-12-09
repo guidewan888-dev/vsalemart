@@ -265,18 +265,17 @@ export function Inventory() {
   );
 }
 const settingsFields: Field[] = [
-  { key: "name", label: "ชื่อร้าน / ชื่อนิติบุคคล", required: true },
-  { key: "tax_id", label: "เลขประจำตัวผู้เสียภาษี 13 หลัก", required: true },
-  { key: "branch", label: "รหัสสาขา", required: true },
+  { key: "name", label: "ชื่อร้าน / ชื่อนิติบุคคล" },
+  { key: "tax_id", label: "เลขประจำตัวผู้เสียภาษี 13 หลัก" },
+  { key: "branch", label: "รหัสสาขา 5 หลัก", hint: "สำนักงานใหญ่ใช้ 00000" },
   {
     key: "address",
     label: "ที่อยู่ร้านตามเอกสาร",
     type: "textarea",
-    required: true,
   },
-  { key: "bank_name", label: "ธนาคาร", required: true },
-  { key: "bank_account", label: "เลขบัญชีรับเงิน", required: true },
-  { key: "bank_holder", label: "ชื่อบัญชี", required: true },
+  { key: "bank_name", label: "ธนาคาร" },
+  { key: "bank_account", label: "เลขบัญชีรับเงิน" },
+  { key: "bank_holder", label: "ชื่อบัญชี" },
   {
     key: "vat_registered",
     label: "จดทะเบียนภาษีมูลค่าเพิ่ม (VAT)",
@@ -286,13 +285,11 @@ const settingsFields: Field[] = [
     key: "vat_rate",
     label: "อัตรา VAT (%) — ใส่ 0 หากยังไม่ได้จด VAT",
     type: "number",
-    required: true,
   },
   {
     key: "payment_hours",
     label: "เวลาชำระเงิน (ชั่วโมง 1–168)",
     type: "number",
-    required: true,
   },
   {
     key: "prices_include_vat",
@@ -307,17 +304,35 @@ const settingsFields: Field[] = [
 ];
 export function Settings() {
   const { data, error, busy } = useData("admin/settings");
+  const [saved, setSaved] = useState<{ issues: string[]; enabled: boolean } | null>(null);
   if (busy) return <div className="skeleton" />;
   if (error) return <p className="alert error">{error}</p>;
+  const issues = (saved?.issues ?? data?.issues ?? []) as string[];
+  const enabled = saved?.enabled ?? data?.data?.checkout_enabled;
+  const open = enabled && issues.length === 0 && data?.shippingReady;
   return (
     <div className="stack">
+      <section className="panel stack">
+        <div className="row between">
+          <h2>สถานะการรับคำสั่งซื้อ</h2>
+          <Badge status={open ? "เปิดรับคำสั่งซื้อ" : "ยังไม่เปิดรับคำสั่งซื้อ"} />
+        </div>
+        {issues.length > 0 && (
+          <p className="small muted">ข้อมูลที่ยังต้องกรอกหรือตรวจแก้: {issues.join(" · ")}</p>
+        )}
+        <Link className="link" href="/admin/shipping">
+          {data?.shippingReady ? "จัดการวิธีจัดส่ง →" : "เปิดใช้วิธีจัดส่งอย่างน้อยหนึ่งวิธี →"}
+        </Link>
+      </section>
       <div className="panel">
         <h2>ข้อมูลร้านและรับชำระเงิน</h2>
+        <p className="small muted">บันทึกทีละส่วนได้ขณะที่ปิดรับคำสั่งซื้อ</p>
         <DataForm
           fields={settingsFields}
           initial={data?.data ?? {}}
           onSave={async (v) => {
-            await api("admin/settings", v);
+            const result = await api("admin/settings", v);
+            setSaved({ issues: result.issues, enabled: !!v.checkout_enabled });
           }}
         />
       </div>

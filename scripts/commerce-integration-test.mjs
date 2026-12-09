@@ -9,7 +9,7 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
 alter table storage.objects enable row level security;
 create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`);
-for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql']){
+for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql']){
  const sql=(await readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8')).replace('create extension if not exists pgcrypto;','');
  try{await db.exec(sql)}catch(e){console.error('Migration failed:',name,e.message);throw e}
 }
@@ -19,16 +19,48 @@ await db.query(`insert into auth.users(id,email) values($1,'customer@test.invali
 await db.query('insert into staff_members(user_id) values($1)',[admin]);
 const scalar=async(sql,args=[])=>Object.values((await db.query(sql,args)).rows[0])[0];
 const pid=await scalar(`insert into products(name,slug,price,stock,is_demo) values('Real pen','real-pen',100,10,false) returning id`);
-const sid=await scalar(`insert into shipping_methods(name,mode,base_fee,active) values('Thai carrier','flat',40,true) returning id`);
 const aid=await scalar(`insert into addresses(user_id,name,phone,address,province,postcode) values($1,'Customer','0800000000','Address','Bangkok','10100') returning id`,[customer]);
-await db.exec(`update store_settings set value=value||'{"checkout_enabled":true,"bank_name":"Test bank","bank_holder":"Test shop","bank_account":"123","tax_id":"1234567890123","branch":"00000","address":"Test shop address","vat_rate":7}'::jsonb`);
 const asUser=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated')};
+await asUser(admin);
+await assert.rejects(db.exec(`update store_settings set value=value||'{"checkout_enabled":true}'`), /ตั้งค่าให้ครบ/);
+await db.exec(`update store_settings set value=value||'{"bank_name":"Test bank","bank_holder":"Test shop","bank_account":"0012345678","tax_id":"1234567890123","branch":"00000","address":"Test shop address","vat_rate":7}'::jsonb`);
+assert.equal((await scalar('select checkout_config()')).checkout_enabled,false);
+await assert.rejects(db.exec(`update store_settings set value=value||'{"checkout_enabled":true}'`), /เปิดใช้วิธีจัดส่ง/);
+await assert.rejects(db.exec(`insert into shipping_methods(name,mode,base_fee,active) values('Invalid weight','weight',40,true)`), /check constraint/);
+const sid=await scalar(`insert into shipping_methods(name,mode,base_fee,active) values('Thai carrier','flat',40,true) returning id`);
+await db.exec(`update store_settings set value=value||'{"checkout_enabled":true}'`);
+await assert.rejects(db.exec(`update store_settings set value=value||'{"vat_registered":false,"vat_rate":7}'`), /อัตรา VAT/);
+await db.query('update shipping_methods set active=false where id=$1',[sid]);
+assert.equal((await scalar('select checkout_config()')).checkout_enabled,false);
+await db.query('update shipping_methods set active=true where id=$1',[sid]);
+assert.equal((await scalar('select checkout_config()')).checkout_enabled,true);
+await db.exec('reset role; set role anon');
+assert.equal(Object.hasOwn(await scalar('select checkout_config()'),'bank_account'),false);
+await assert.rejects(db.query(`select order_bank_instructions('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')`), /permission denied/);
+console.log('PASS draft, bank/VAT validation, shipping gates and public config');
 const lines=[{product_id:pid,quantity:2}];
 const preview=async(ls=lines,key='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',commit=false,expected=null)=>scalar('select store_checkout($1::jsonb,$2,$3,null,\'\',$4,null,\'\',$5,$6)',[JSON.stringify(ls),aid,sid,key,commit,expected]);
+await asUser(admin);
+await db.query('update shipping_methods set free_over=200 where id=$1',[sid]);
+await db.exec(`update store_settings set value=value||'{"prices_include_vat":false}'`);
+await asUser(customer);
+const freeShipping=await preview();
+assert.equal(freeShipping.shipping_fee,0);
+assert.equal(freeShipping.total,214);
+assert.equal(freeShipping.vat_amount,14);
+await asUser(admin);
+await db.query('update shipping_methods set free_over=null where id=$1',[sid]);
+await db.exec(`update store_settings set value=value||'{"prices_include_vat":true}'`);
+console.log('PASS free-shipping threshold and VAT-exclusive totals');
 await asUser(customer);
 const quote=await preview();assert.equal(quote.total,240);assert.equal(quote.vat_amount,15.7);console.log('PASS authoritative totals and inclusive VAT');
 await assert.rejects(preview(lines,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true,1),/ยอดชำระเปลี่ยน/);assert.equal(await scalar('select stock from products where id=$1',[pid]),10);console.log('PASS stale total rejects and stock rolls back');
 const placed=await preview(lines,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true,240);assert.ok(placed.id);assert.equal(await scalar('select stock from products where id=$1',[pid]),8);
+assert.equal((await scalar('select order_bank_instructions($1)',[placed.id])).bank_account,'0012345678');
+await asUser(other);assert.equal(await scalar('select order_bank_instructions($1)',[placed.id]),null);
+await asUser(admin);await db.exec(`update store_settings set value=value||'{"bank_account":"0098765432"}'`);
+await asUser(customer);assert.equal((await scalar('select order_bank_instructions($1)',[placed.id])).bank_account,'0012345678');
+console.log('PASS owner-only bank instructions preserve account for an existing order');
 const repeated=await preview(lines,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',true,240);assert.equal(repeated.id,placed.id);assert.equal(await scalar('select stock from products where id=$1',[pid]),8);console.log('PASS order placement and idempotent retry');
 await assert.rejects(preview([{product_id:pid,quantity:7},{product_id:pid,quantity:7}],'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',true,1440),/สต็อกไม่เพียงพอ/);assert.equal(await scalar('select stock from products where id=$1',[pid]),8);console.log('PASS duplicate lines cannot oversell and transaction rolls back');
 await asUser(other);assert.equal(await scalar('select count(*) from orders where id=$1',[placed.id]),0);await assert.rejects(db.query('select cancel_store_order($1)',[placed.id]),/ไม่มีสิทธิ์/);await assert.rejects(db.query("select store_admin_action('inventory',$1,'{\"delta\":5,\"reason\":\"test\"}')",[pid]),/ไม่มีสิทธิ์/);console.log('PASS other customer isolation and admin authorization');

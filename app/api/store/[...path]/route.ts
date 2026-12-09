@@ -86,7 +86,18 @@ async function handle(
         .eq("id", "store")
         .single();
       if (error) throw error;
-      return response({ data: data.value });
+      const [issues, shipping] = await Promise.all([
+        db.rpc("store_settings_issues", { settings: data.value }),
+        db.from("shipping_methods").select("id", { count: "exact", head: true }).eq("active", true),
+      ]);
+      if (issues.error || shipping.error) throw issues.error ?? shipping.error;
+      return response({ data: data.value, issues: issues.data, shippingReady: (shipping.count ?? 0) > 0 });
+    }
+    if (req.method === "GET" && path[0] === "order-payment" && path[1]) {
+      const { data, error } = await db.rpc("order_bank_instructions", { order_ref: path[1] });
+      if (error) throw error;
+      if (!data) return response({ error: "ไม่พบข้อมูลบัญชีของคำสั่งซื้อนี้" }, 404);
+      return response({ data });
     }
     if (req.method === "GET" && path[0] === "slip") {
       const { data, error } = await db
@@ -149,6 +160,11 @@ async function handle(
       }
 
       if (path[0] === "checkout" || path[0] === "preview") {
+        if (body.tax_id) {
+          const { data: config, error } = await db.rpc("checkout_config");
+          if (error) throw error;
+          if (!config?.vat_registered) throw new Error("ร้านยังไม่เปิดให้ขอใบกำกับภาษี");
+        }
         const { data, error } = await db.rpc("store_checkout", {
           lines: body.lines,
           address_id: body.address_id,
@@ -216,37 +232,43 @@ async function handle(
           "checkout_enabled",
           "payment_hours",
         ];
-        const value = Object.fromEntries(
-          allowed.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]),
-        );
-        if (
-          value.checkout_enabled &&
-          (!value.bank_name ||
-            !value.bank_holder ||
-            !value.bank_account ||
-            !value.tax_id ||
-            !value.address ||
-            value.vat_rate === null ||
-            value.vat_rate === undefined)
-        )
-          throw new Error(
-            "กรอกข้อมูลร้าน บัญชีรับเงิน และภาษีก่อนเปิดรับออเดอร์",
-          );
+        const value: Record<string, unknown> = {};
+        for (const field of allowed) {
+          if (body[field] === undefined) continue;
+          const input: unknown = body[field];
+          if (["vat_registered", "prices_include_vat", "checkout_enabled"].includes(field)) {
+            if (typeof input !== "boolean") throw new Error("กรุณาเลือกสถานะการตั้งค่าร้านใหม่");
+            value[field] = input;
+          } else if (field === "vat_rate" || field === "payment_hours") {
+            const raw = typeof input === "string" ? input.trim() : input;
+            const number = raw === "" || raw === null ? null : Number(raw);
+            if (number !== null && ((typeof raw !== "string" && typeof raw !== "number") || !Number.isFinite(number)))
+              throw new Error("กรุณากรอกอัตรา VAT และเวลาชำระเงินเป็นตัวเลข");
+            value[field] = number;
+          } else {
+            if (typeof input !== "string") throw new Error("กรุณาตรวจข้อมูลร้านและบัญชีรับเงิน");
+            value[field] = (field === "bank_account" ? input.replace(/[\s-]/g, "") : input.trim()).slice(0, 2000);
+          }
+        }
+        if (value.vat_registered === false) value.vat_rate = 0;
         const { data: current, error: readError } = await db
           .from("store_settings")
           .select("value")
           .eq("id", "store")
           .single();
         if (readError) throw readError;
+        const merged = { ...(current.value ?? {}), ...value };
         const { error } = await db
           .from("store_settings")
           .update({
-            value: { ...(current.value ?? {}), ...value },
+            value: merged,
             updated_at: new Date().toISOString(),
           })
           .eq("id", "store");
         if (error) throw error;
-        return response({ ok: true });
+        const { data: issues, error: issuesError } = await db.rpc("store_settings_issues", { settings: merged });
+        if (issuesError) throw issuesError;
+        return response({ ok: true, issues });
       }
       if (admin && path[1] === "promotion-starter") {
         const { data: candidates, error: candidateError } = await db
@@ -422,6 +444,18 @@ async function handle(
         }
       }
       if (!admin) values.user_id = uid;
+      if (admin && name === "shipping") {
+        if (typeof values.name !== "string" || !values.name.trim()) throw new Error("กรุณากรอกชื่อบริการจัดส่ง");
+        if (values.mode !== "flat" && values.mode !== "weight") throw new Error("กรุณาเลือกวิธีคิดค่าส่ง");
+        values.name = values.name.trim().slice(0, 160);
+        if (values.mode === "flat") values.per_kg = null;
+        if (values.mode === "weight" && values.per_kg == null) throw new Error("กรุณากรอกค่าจัดส่งต่อกิโลกรัม");
+        for (const field of ["base_fee", "per_kg", "free_over"]) {
+          const amount = values[field];
+          if ((field === "base_fee" || amount != null) && (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0))
+            throw new Error("ค่าจัดส่งและยอดส่งฟรีต้องเป็นตัวเลขตั้งแต่ 0 บาทขึ้นไป");
+        }
+      }
       const query = id
         ? db.from(resource.table).update(values).eq("id", id)
         : db.from(resource.table).insert(values);
