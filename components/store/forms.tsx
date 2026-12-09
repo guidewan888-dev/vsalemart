@@ -117,7 +117,7 @@ export function Fields({
               <option value="">เลือก</option>
               {f.options?.map((o) => (
                 <option key={o} value={o}>
-                  {{
+                  {f.optionLabels?.[o] ?? {
                     flat: "ราคาเดียว",
                     weight: "ตามน้ำหนัก",
                     fixed: "ส่วนลดบาท",

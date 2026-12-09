@@ -11,6 +11,7 @@ export type Field = {
     | "select";
   required?: boolean;
   options?: string[];
+  optionLabels?: Record<string, string>;
   hint?: string;
 };
 export type Resource = {

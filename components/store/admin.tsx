@@ -278,12 +278,15 @@ const settingsFields: Field[] = [
   { key: "bank_holder", label: "ชื่อบัญชี" },
   {
     key: "vat_registered",
-    label: "จดทะเบียนภาษีมูลค่าเพิ่ม (VAT)",
-    type: "checkbox",
+    label: "สถานะการจดทะเบียนภาษีมูลค่าเพิ่ม (VAT)",
+    type: "select",
+    options: ["yes", "no"],
+    optionLabels: { yes: "จด VAT แล้ว", no: "ยังไม่ได้จด VAT" },
   },
   {
     key: "vat_rate",
-    label: "อัตรา VAT (%) — ใส่ 0 หากยังไม่ได้จด VAT",
+    label: "อัตรา VAT (%)",
+    hint: "หากเลือกว่ายังไม่ได้จด VAT ระบบบันทึกเป็น 0 ให้",
     type: "number",
   },
   {
@@ -296,20 +299,17 @@ const settingsFields: Field[] = [
     label: "ราคาสินค้ารวม VAT แล้ว",
     type: "checkbox",
   },
-  {
-    key: "checkout_enabled",
-    label: "เปิดรับคำสั่งซื้อออนไลน์",
-    type: "checkbox",
-  },
 ];
 export function Settings() {
-  const { data, error, busy } = useData("admin/settings");
-  const [saved, setSaved] = useState<{ issues: string[]; enabled: boolean } | null>(null);
+  const { data, error, busy, reload } = useData("admin/settings");
+  const [savedIssues, setSavedIssues] = useState<string[] | null>(null);
   if (busy) return <div className="skeleton" />;
   if (error) return <p className="alert error">{error}</p>;
-  const issues = (saved?.issues ?? data?.issues ?? []) as string[];
-  const enabled = saved?.enabled ?? data?.data?.checkout_enabled;
+  const issues = (savedIssues ?? data?.issues ?? []) as string[];
+  const enabled = data?.data?.checkout_enabled;
+  const vatRegistered = data?.data?.vat_registered;
   const open = enabled && issues.length === 0 && data?.shippingReady;
+  const formValues = Object.fromEntries(settingsFields.map(({ key }) => [key, data?.data?.[key]]));
   return (
     <div className="stack">
       <section className="panel stack">
@@ -323,16 +323,32 @@ export function Settings() {
         <Link className="link" href="/admin/shipping">
           {data?.shippingReady ? "จัดการวิธีจัดส่ง →" : "เปิดใช้วิธีจัดส่งอย่างน้อยหนึ่งวิธี →"}
         </Link>
+        <div>
+          <AsyncButton disabled={!enabled && (issues.length > 0 || !data?.shippingReady)} run={async () => {
+            await api("admin/settings", { checkout_enabled: !enabled });
+            setSavedIssues(null);
+            reload();
+          }}>
+            {enabled ? "ปิดรับคำสั่งซื้อ" : "เปิดรับคำสั่งซื้อ"}
+          </AsyncButton>
+          {!enabled && (issues.length > 0 || !data?.shippingReady) && (
+            <p className="small muted">บันทึกข้อมูลร้านและเปิดใช้การจัดส่งก่อนเปิดรับคำสั่งซื้อ</p>
+          )}
+        </div>
       </section>
       <div className="panel">
         <h2>ข้อมูลร้านและรับชำระเงิน</h2>
         <p className="small muted">บันทึกทีละส่วนได้ขณะที่ปิดรับคำสั่งซื้อ</p>
         <DataForm
           fields={settingsFields}
-          initial={data?.data ?? {}}
+          initial={{ ...formValues, vat_registered: vatRegistered === true ? "yes" : vatRegistered === false ? "no" : "" }}
+          label="บันทึกข้อมูลร้าน"
           onSave={async (v) => {
-            const result = await api("admin/settings", v);
-            setSaved({ issues: result.issues, enabled: !!v.checkout_enabled });
+            const result = await api("admin/settings", {
+              ...v,
+              vat_registered: v.vat_registered === "" ? null : v.vat_registered === "yes",
+            });
+            setSavedIssues(result.issues);
           }}
         />
       </div>
@@ -449,22 +465,23 @@ export function AdminDetail({ name, id }: { name: string; id: string }) {
           )}
         </div>
       )}
-      {action && (
+      {action && (name !== "payments" || r.status === "submitted") && (
         <div className="panel">
           <h2>ดำเนินการ</h2>
+          {name === "payments" && !slip && <p className="small muted">เปิดสลิปด้านบนก่อนบันทึกผลตรวจ</p>}
           {name === "returns" && (
             <p className="alert">
               เลือก “คืนเงินแล้ว” หลังทำรายการโอนคืนจริง
               และปรับสต็อกแยกหลังตรวจรับสินค้า
             </p>
           )}
-          <DataForm
+          {(name !== "payments" || slip) && <DataForm
             fields={fields}
             onSave={async (payload) => {
               await api("admin/action", { action, id, payload });
               reload();
             }}
-          />
+          />}
         </div>
       )}
     </div>

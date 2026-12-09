@@ -237,7 +237,8 @@ async function handle(
           if (body[field] === undefined) continue;
           const input: unknown = body[field];
           if (["vat_registered", "prices_include_vat", "checkout_enabled"].includes(field)) {
-            if (typeof input !== "boolean") throw new Error("กรุณาเลือกสถานะการตั้งค่าร้านใหม่");
+            if (typeof input !== "boolean" && !(field === "vat_registered" && input === null))
+              throw new Error("กรุณาเลือกสถานะการตั้งค่าร้านใหม่");
             value[field] = input;
           } else if (field === "vat_rate" || field === "payment_hours") {
             const raw = typeof input === "string" ? input.trim() : input;
@@ -251,20 +252,7 @@ async function handle(
           }
         }
         if (value.vat_registered === false) value.vat_rate = 0;
-        const { data: current, error: readError } = await db
-          .from("store_settings")
-          .select("value")
-          .eq("id", "store")
-          .single();
-        if (readError) throw readError;
-        const merged = { ...(current.value ?? {}), ...value };
-        const { error } = await db
-          .from("store_settings")
-          .update({
-            value: merged,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", "store");
+        const { data: merged, error } = await db.rpc("save_store_settings", { changes: value });
         if (error) throw error;
         const { data: issues, error: issuesError } = await db.rpc("store_settings_issues", { settings: merged });
         if (issuesError) throw issuesError;

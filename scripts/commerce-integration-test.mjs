@@ -9,7 +9,7 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
 alter table storage.objects enable row level security;
 create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`);
-for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql']){
+for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql','20261209092626_complete_checkout_setup_and_payment_review.sql']){
  const sql=(await readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8')).replace('create extension if not exists pgcrypto;','');
  try{await db.exec(sql)}catch(e){console.error('Migration failed:',name,e.message);throw e}
 }
@@ -23,7 +23,8 @@ const aid=await scalar(`insert into addresses(user_id,name,phone,address,provinc
 const asUser=async id=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated')};
 await asUser(admin);
 await assert.rejects(db.exec(`update store_settings set value=value||'{"checkout_enabled":true}'`), /ตั้งค่าให้ครบ/);
-await db.exec(`update store_settings set value=value||'{"bank_name":"Test bank","bank_holder":"Test shop","bank_account":"0012345678","tax_id":"1234567890123","branch":"00000","address":"Test shop address","vat_rate":7}'::jsonb`);
+const savedSettings=await scalar(`select save_store_settings('{"bank_name":"Test bank","bank_holder":"Test shop","bank_account":"0012345678","tax_id":"1234567890123","branch":"00000","address":"Test shop address","vat_registered":true,"vat_rate":7}')`);
+assert.equal(savedSettings.bank_account,'0012345678');
 assert.equal((await scalar('select checkout_config()')).checkout_enabled,false);
 await assert.rejects(db.exec(`update store_settings set value=value||'{"checkout_enabled":true}'`), /เปิดใช้วิธีจัดส่ง/);
 await assert.rejects(db.exec(`insert into shipping_methods(name,mode,base_fee,active) values('Invalid weight','weight',40,true)`), /check constraint/);
@@ -69,7 +70,18 @@ const order2=await preview(lines,'cccccccc-cccc-4ccc-8ccc-cccccccccccc',true,240
 const path=customer+'/test.png';await db.query("insert into storage.objects(bucket_id,name) values('payment-slips',$1)",[path]);
 await db.query('select submit_store_slip($1,$2,240,now())',[order2.id,path]);await assert.rejects(db.query('select cancel_store_order($1)',[order2.id]),/ยกเลิกไม่ได้/);
 await assert.rejects(db.query('select submit_store_slip($1,$2,240,now())',[order2.id,path]),/ไม่พร้อมรับสลิป/);console.log('PASS submitted slip locks cancellation and duplicate upload');
-await asUser(admin);const slip=await scalar('select id from payment_slips where order_id=$1',[order2.id]);await db.query("select store_admin_action('payment',$1,'{\"status\":\"approved\"}')",[slip]);
+await asUser(admin);
+const oldSlip=await scalar('select id from payment_slips where order_id=$1',[order2.id]);
+await db.query("select store_admin_action('payment',$1,'{\"status\":\"rejected\",\"note\":\"New slip required\"}')",[oldSlip]);
+await asUser(customer);
+const replacementPath=customer+'/replacement.png';
+await db.query("insert into storage.objects(bucket_id,name) values('payment-slips',$1)",[replacementPath]);
+await db.query('select submit_store_slip($1,$2,240,now())',[order2.id,replacementPath]);
+await asUser(admin);
+await assert.rejects(db.query("select store_admin_action('payment',$1,'{\"status\":\"approved\"}')",[oldSlip]),/สลิปนี้ไม่ได้รอตรวจแล้ว/);
+const slip=await scalar("select id from payment_slips where order_id=$1 and status='submitted'",[order2.id]);
+await db.query("select store_admin_action('payment',$1,'{\"status\":\"approved\"}')",[slip]);
+console.log('PASS exact slip review after resubmission');
 await db.query("select store_admin_action('order',$1,'{\"status\":\"packing\"}')",[order2.id]);await assert.rejects(db.query("select store_admin_action('order',$1,'{\"status\":\"shipped\"}')",[order2.id]),/เลขพัสดุ/);await db.query("select store_admin_action('order',$1,'{\"status\":\"shipped\",\"carrier\":\"Thai carrier\",\"tracking_number\":\"TH123\"}')",[order2.id]);assert.equal(await scalar('select status from orders where id=$1',[order2.id]),'shipped');console.log('PASS payment approval, packing and required tracking');
 await asUser(customer);const bid=await scalar("insert into business_accounts(user_id,name,tax_id,address,contact_name,phone) values($1,'School','1234567890123','Address','Name','0800000000') returning id",[customer]);await db.query("update business_accounts set status='approved' where id=$1",[bid]);assert.equal(await scalar('select status from business_accounts where id=$1',[bid]),'submitted');console.log('PASS customer cannot self-approve wholesale access');
 await asUser(admin);await db.query("select store_admin_action('business',$1,'{\"status\":\"approved\"}')",[bid]);await db.query('insert into wholesale_prices(product_id,price,minimum_quantity) values($1,80,2)',[pid]);await asUser(customer);const wholesale=await preview(lines,'dddddddd-dddd-4ddd-8ddd-dddddddddddd');assert.equal(wholesale.total,200);console.log('PASS approved organization receives server-side wholesale pricing');
