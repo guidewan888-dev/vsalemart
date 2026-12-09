@@ -1,129 +1,141 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useStore } from "./provider";
 import { api, authClient } from "@/lib/store/client";
 import { money } from "@/lib/store/routes";
+import { resources } from "@/lib/store/resources";
 import { useData, DataForm, type Row, ResourceView } from "./forms";
 import { AsyncButton, Badge, Empty } from "./ui";
 export function Checkout({ quoteId }: { quoteId?: string }) {
+  const router = useRouter();
   const { cart, clear } = useStore();
-  const { data: addresses } = useData("addresses"),
-    { data: taxes } = useData("tax");
-  const [config, setConfig] = useState<Row | null>(null),
-    [shipping, setShipping] = useState<Row[]>([]),
-    [address, setAddress] = useState(""),
+  const addresses = useData("addresses");
+  const taxes = useData("tax");
+  const settings = useData("config");
+  const config = settings.data?.config;
+  const shipping: Row[] = settings.data?.shipping ?? [];
+  const [address, setAddress] = useState(""),
     [tax, setTax] = useState(""),
     [method, setMethod] = useState(""),
     [coupon, setCoupon] = useState(""),
     [note, setNote] = useState(""),
-    [summary, setSummary] = useState<Row | null>(null),
-    [error, setError] = useState("");
+    [addingAddress, setAddingAddress] = useState(false),
+    [addingTax, setAddingTax] = useState(false),
+    [preview, setPreview] = useState<{ input: string; totals: Row } | null>(null);
   const [key] = useState(() => crypto.randomUUID());
-  useEffect(() => {
-    fetch("/api/store/config")
-      .then((r) => r.json())
-      .then((r) => {
-        if (r.error) throw new Error(r.error);
-        setConfig(r.config);
-        setShipping(r.shipping);
-      })
-      .catch((e) => setError(e.message));
-  }, []);
+  const savedAddresses: Row[] = addresses.data?.data ?? [];
+  const deliveryAddress = address || (savedAddresses.length === 1 ? savedAddresses[0].id : "");
+  const shippingMethod = method || (shipping.length === 1 ? shipping[0].id : "");
   const payload = {
     lines: cart.map((l) => ({
       product_id: l.product.id,
       variant_id: l.variantId ?? null,
       quantity: l.quantity,
     })),
-    address_id: address,
+    address_id: deliveryAddress,
     tax_id: config?.vat_registered ? tax || null : null,
-    shipping_id: method,
+    shipping_id: shippingMethod,
     coupon,
     key,
     quote_id: quoteId,
     note,
   };
+  const previewInput = JSON.stringify({ ...payload, note: undefined });
+  const summary = preview?.input === previewInput ? preview.totals : null;
   if (!cart.length && !quoteId)
     return <Empty title="ยังไม่มีสินค้าในตะกร้า" href="/products" />;
+  if (settings.busy) return <p className="panel" role="status">กำลังโหลดข้อมูลการสั่งซื้อ…</p>;
+  if (settings.error)
+    return (
+      <section className="panel stack">
+        <p className="alert error" role="alert">{settings.error}</p>
+        <button type="button" className="btn secondary" onClick={settings.reload}>ลองโหลดอีกครั้ง</button>
+      </section>
+    );
+  if (!config?.checkout_enabled || !shipping.length)
+    return <Empty title="ร้านยังไม่เปิดรับคำสั่งซื้อออนไลน์" description="สินค้ายังอยู่ในตะกร้าของคุณ หากต้องการสั่งซื้อ กรุณาติดต่อร้าน" href="/contact" label="ติดต่อร้าน" />;
+
+  const canPreview = !addresses.busy && !addresses.error && !!deliveryAddress && !!shippingMethod && !addingAddress && !addingTax;
   return (
     <div className="checkout">
       <div className="stack">
-        {error && <p className="alert error">{error}</p>}
         <section className="panel stack">
           <h2>1. ที่อยู่จัดส่ง</h2>
+          {addresses.error && <p className="alert error" role="alert">{addresses.error} <button type="button" className="link" onClick={addresses.reload}>ลองโหลดใหม่</button></p>}
           <label>
             เลือกที่อยู่
             <select
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setSummary(null);
-              }}
+              disabled={addresses.busy || !savedAddresses.length}
+              value={deliveryAddress}
+              onChange={(e) => setAddress(e.target.value)}
             >
               <option value="">เลือกที่อยู่จัดส่ง</option>
-              {addresses?.data?.map((a: Row) => (
+              {savedAddresses.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} · {a.address} {a.province} {a.postcode}
                 </option>
               ))}
             </select>
           </label>
-          <Link href="/account/addresses" className="link small">
-            เพิ่ม / แก้ไขที่อยู่ →
-          </Link>
+          <button type="button" className="link small" aria-expanded={addingAddress} onClick={() => setAddingAddress(!addingAddress)}>
+            {addingAddress ? "ยกเลิกเพิ่มที่อยู่" : "เพิ่มที่อยู่จัดส่ง"}
+          </button>
+          {addingAddress && (
+            <DataForm fields={resources.addresses.fields} label="บันทึกและใช้ที่อยู่นี้" onSave={async (values) => {
+              const { id } = await api("addresses", values);
+              setAddress(id);
+              setAddingAddress(false);
+              addresses.reload();
+            }} />
+          )}
         </section>
         <section className="panel stack">
           <h2>2. การจัดส่ง</h2>
-          {shipping.length ? (
-            <label>
-              วิธีจัดส่ง
-              <select
-                value={method}
-                onChange={(e) => {
-                  setMethod(e.target.value);
-                  setSummary(null);
-                }}
-              >
-                <option value="">เลือกขนส่ง</option>
-                {shipping.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} ·{" "}
-                    {s.mode === "flat" ? money(s.base_fee) : "ตามน้ำหนัก"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p className="alert">
-              ร้านยังไม่ได้เปิดวิธีจัดส่ง กรุณาติดต่อร้านก่อนสั่งซื้อ
-            </p>
-          )}
+          <label>
+            วิธีจัดส่ง
+            <select value={shippingMethod} onChange={(e) => setMethod(e.target.value)}>
+              <option value="">เลือกขนส่ง</option>
+              {shipping.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {s.mode === "flat" ? money(s.base_fee) : "ตามน้ำหนัก"}
+                </option>
+              ))}
+            </select>
+          </label>
         </section>
         <section className="panel stack">
           <h2>3. ใบกำกับภาษี</h2>
           {config?.vat_registered ? (
             <>
+              {taxes.error && <p className="alert error" role="alert">{taxes.error} <button type="button" className="link" onClick={taxes.reload}>ลองโหลดใหม่</button></p>}
               <label>
                 ข้อมูลผู้ซื้อ
                 <select
                   value={tax}
-                  onChange={(e) => {
-                    setTax(e.target.value);
-                    setSummary(null);
-                  }}
+                  disabled={taxes.busy}
+                  onChange={(e) => setTax(e.target.value)}
                 >
                   <option value="">ไม่ขอใบกำกับภาษีเต็มรูป</option>
-                  {taxes?.data?.map((t: Row) => (
+                  {taxes.data?.data?.map((t: Row) => (
                     <option key={t.id} value={t.id}>
                       {t.name} · {t.tax_id}
                     </option>
                   ))}
                 </select>
               </label>
-              <Link href="/account/tax" className="link small">
-                เพิ่มข้อมูลใบกำกับภาษี →
-              </Link>
+              <button type="button" className="link small" aria-expanded={addingTax} onClick={() => setAddingTax(!addingTax)}>
+                {addingTax ? "ยกเลิกเพิ่มข้อมูลใบกำกับภาษี" : "เพิ่มข้อมูลใบกำกับภาษี"}
+              </button>
+              {addingTax && (
+                <DataForm fields={resources.tax.fields} initial={{ branch: "00000" }} label="บันทึกและใช้ข้อมูลนี้" onSave={async (values) => {
+                  const { id } = await api("tax", values);
+                  setTax(id);
+                  setAddingTax(false);
+                  taxes.reload();
+                }} />
+              )}
             </>
           ) : (
             <p className="small muted">ร้านยังไม่เปิดให้ขอใบกำกับภาษี</p>
@@ -131,18 +143,7 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
         </section>
         <section className="panel stack">
           <h2>4. วิธีชำระเงิน</h2>
-          <label className="checklabel">
-            <input type="radio" name="payment" defaultChecked />
-            โอนเงินและแนบสลิปให้ร้านตรวจสอบ
-          </label>
-          <label className="checklabel muted">
-            <input type="radio" name="payment" disabled />
-            QR อัตโนมัติ — ยังไม่เปิดให้บริการ
-          </label>
-          <label className="checklabel muted">
-            <input type="radio" name="payment" disabled />
-            บัตรเครดิต / เดบิต — ยังไม่เปิดให้บริการ
-          </label>
+          <p>โอนเงินและแนบสลิปให้ร้านตรวจสอบ</p>
           <p className="small muted">
             ข้อมูลบัญชีรับเงินแสดงหลังสร้างคำสั่งซื้อสำเร็จ
             ร้านจัดส่งเมื่อยืนยันยอดเงินเข้าแล้ว
@@ -176,23 +177,15 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
           <input
             disabled={!!quoteId}
             value={coupon}
-            onChange={(e) => {
-              setCoupon(e.target.value);
-              setSummary(null);
-            }}
+            onChange={(e) => setCoupon(e.target.value)}
           />
         </label>
-        {!config?.checkout_enabled && (
-          <p className="alert">ร้านยังไม่เปิดรับคำสั่งซื้อออนไลน์</p>
-        )}
         <AsyncButton
           className="btn secondary full"
-          disabled={!config?.checkout_enabled || !shipping.length || !address || !method}
+          disabled={!canPreview}
           run={async () => {
-            setSummary(null);
-            if (!address || !method)
-              throw new Error("เลือกที่อยู่และขนส่งก่อนตรวจสอบยอด");
-            setSummary(await api("preview", payload));
+            setPreview(null);
+            setPreview({ input: previewInput, totals: await api("preview", payload) });
           }}
         >
           ตรวจสอบราคาล่าสุดและค่าส่ง
@@ -206,14 +199,14 @@ export function Checkout({ quoteId }: { quoteId?: string }) {
             </p>
             <AsyncButton
               className="btn full"
-              disabled={!config?.checkout_enabled || !shipping.length}
+              disabled={!canPreview}
               run={async () => {
                 const result = await api("checkout", {
                   ...payload,
                   expected_total: summary.total,
                 });
                 if (!quoteId) clear();
-                window.location.assign("/account/orders/" + result.id);
+                router.replace("/account/orders/" + result.id);
               }}
             >
               ยืนยันสั่งซื้อ {money(summary.total)}
@@ -478,6 +471,7 @@ export function OrderDetail({
 function SlipUpload({ order, onDone }: { order: Row; onDone: () => void }) {
   const [file, setFile] = useState<File | null>(null),
     [at, setAt] = useState("");
+  const uploaded = useRef<{ file: File; userId: string; path: string } | null>(null);
   return (
     <div className="stack">
       <label>
@@ -500,6 +494,9 @@ function SlipUpload({ order, onDone }: { order: Row; onDone: () => void }) {
       <AsyncButton
         run={async () => {
           if (!file || !at) throw new Error("เลือกรูปสลิปและเวลาที่โอน");
+          const transferredAt = new Date(at);
+          if (!Number.isFinite(transferredAt.getTime()) || transferredAt.getTime() > Date.now() + 5 * 60_000)
+            throw new Error("กรุณาตรวจวันที่และเวลาที่โอน");
           if (
             file.size > 5 * 1024 * 1024 ||
             !["image/jpeg", "image/png", "image/webp"].includes(file.type)
@@ -508,23 +505,21 @@ function SlipUpload({ order, onDone }: { order: Row; onDone: () => void }) {
           const db = authClient(),
             { data } = await db.auth.getUser();
           if (!data.user) throw new Error("กรุณาเข้าสู่ระบบ");
-          const path =
-            data.user.id +
-            "/" +
-            crypto.randomUUID() +
-            "." +
-            { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[
-              file.type
-            ];
-          const upload = await db.storage
-            .from("payment-slips")
-            .upload(path, file, { contentType: file.type, upsert: false });
-          if (upload.error) throw upload.error;
+          let path = uploaded.current?.file === file && uploaded.current.userId === data.user.id ? uploaded.current.path : "";
+          if (!path) {
+            const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[file.type];
+            path = `${data.user.id}/${crypto.randomUUID()}.${extension}`;
+            const upload = await db.storage
+              .from("payment-slips")
+              .upload(path, file, { contentType: file.type, upsert: false });
+            if (upload.error) throw upload.error;
+            uploaded.current = { file, userId: data.user.id, path };
+          }
           await api("submit-slip", {
             order_id: order.id,
             path,
             amount: order.total,
-            transferred_at: new Date(at).toISOString(),
+            transferred_at: transferredAt.toISOString(),
           });
           onDone();
         }}

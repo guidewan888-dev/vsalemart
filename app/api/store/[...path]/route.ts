@@ -444,6 +444,20 @@ async function handle(
         }
       }
       if (!admin) values.user_id = uid;
+      if (!admin && (name === "addresses" || name === "tax")) {
+        for (const field of resource.fields) {
+          const input = values[field.key];
+          if (typeof input !== "string" || !input.trim())
+            throw new Error("กรุณากรอก " + field.label);
+          values[field.key] = input.trim();
+        }
+        if (name === "addresses" && !/^\d{5}$/.test(String(values.postcode)))
+          throw new Error("กรุณากรอกรหัสไปรษณีย์ 5 หลัก");
+        if (name === "tax" && !/^\d{13}$/.test(String(values.tax_id)))
+          throw new Error("กรุณากรอกเลขประจำตัวผู้เสียภาษี 13 หลัก");
+        if (name === "tax" && !/^\d{5}$/.test(String(values.branch)))
+          throw new Error("กรุณากรอกรหัสสาขา 5 หลัก สำนักงานใหญ่ใช้ 00000");
+      }
       if (admin && name === "shipping") {
         if (typeof values.name !== "string" || !values.name.trim()) throw new Error("กรุณากรอกชื่อบริการจัดส่ง");
         if (values.mode !== "flat" && values.mode !== "weight") throw new Error("กรุณาเลือกวิธีคิดค่าส่ง");

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ShoppingCart, Heart, Trash2, FileText } from "lucide-react";
 import { useStore, lineKey, databaseProduct } from "./provider";
 import { ProductCard, Benefits, BusinessBanner, Empty, Quantity } from "./ui";
+import { useData } from "./forms";
 import { money } from "@/lib/store/routes";
 import type { HomeProduct } from "@/types/commerce";
 const HOME_PAGE_SIZE = 50;
@@ -844,6 +845,7 @@ function Reviews({ productId }: { productId: string }) {
 }
 export function Cart() {
   const { cart, quantity } = useStore();
+  const { data: checkout, busy: checking, error, reload } = useData("config");
   const total = cart.reduce((s, l) => s + l.product.price * l.quantity, 0);
   if (!cart.length)
     return (
@@ -896,9 +898,22 @@ export function Cart() {
           ค่าส่ง ส่วนลด และภาษีจะยืนยันก่อนสั่งซื้อ
         </div>
         <hr />
-        <Link className="btn full" href="/checkout">
-          ดำเนินการสั่งซื้อ
-        </Link>
+        {checking ? (
+          <p className="small muted" role="status">กำลังตรวจสอบว่าร้านเปิดรับคำสั่งซื้อหรือไม่…</p>
+        ) : error ? (
+          <button type="button" className="btn secondary full" onClick={reload}>
+            ลองตรวจสถานะร้านอีกครั้ง
+          </button>
+        ) : checkout?.config?.checkout_enabled ? (
+          <Link className="btn full" href="/checkout">
+            ดำเนินการสั่งซื้อ
+          </Link>
+        ) : (
+          <div className="stack">
+            <p className="alert">ร้านยังไม่เปิดรับคำสั่งซื้อออนไลน์</p>
+            <Link className="btn secondary full" href="/contact">ติดต่อร้าน</Link>
+          </div>
+        )}
         <Link
           className="btn secondary full"
           style={{ marginTop: 12 }}
