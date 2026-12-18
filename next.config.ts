@@ -11,6 +11,10 @@ const securityHeaders = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
 ];
 
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const storageHost =
+  supabaseUrl && supabaseUrl.startsWith("https://") ? new URL(supabaseUrl).hostname : null;
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: {
@@ -20,6 +24,16 @@ const nextConfig: NextConfig = {
         hostname: "cf.shopee.co.th",
         pathname: "/file/**",
       },
+      // Catalogue images stored in the project's own Supabase bucket.
+      ...(storageHost
+        ? [
+            {
+              protocol: "https" as const,
+              hostname: storageHost,
+              pathname: "/storage/v1/object/public/product-images/**",
+            },
+          ]
+        : []),
     ],
   },
   async headers() {
