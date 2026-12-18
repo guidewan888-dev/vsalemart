@@ -9,7 +9,7 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
 alter table storage.objects enable row level security;
 create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`);
-for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql','20261209092626_complete_checkout_setup_and_payment_review.sql','20261218090000_delivery_hardening.sql','20261218100000_explicit_api_grants.sql']){
+for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql','20261209092626_complete_checkout_setup_and_payment_review.sql','20261218090000_delivery_hardening.sql','20261218100000_explicit_api_grants.sql','20261218110000_partial_refunds.sql']){
  const sql=(await readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8')).replace('create extension if not exists pgcrypto;','');
  try{await db.exec(sql)}catch(e){console.error('Migration failed:',name,e.message);throw e}
 }

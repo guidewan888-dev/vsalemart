@@ -228,7 +228,7 @@ export function AdminShell({
             </span>
             V SALE{" "}
             <span className="hidden text-xs font-semibold text-[#7b8794] sm:inline">
-              Seller Center
+              ระบบหลังร้าน
             </span>
           </Link>
           <form

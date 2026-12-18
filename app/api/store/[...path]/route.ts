@@ -2,7 +2,18 @@
 import { createClient } from "@supabase/supabase-js";
 import { resources } from "@/lib/store/resources";
 import { NextRequest } from "next/server";
+import { clientKey, overLimit } from "@/lib/store/rate-limit";
 const privateHeaders = { "Cache-Control": "private, no-store" };
+const sensitiveWrites = new Set([
+  "checkout",
+  "submit-slip",
+  "cancel",
+  "review",
+  "returns",
+  "support",
+  "quotes",
+  "business",
+]);
 const response = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: privateHeaders });
 // Only messages written for customers leave the server. Database and storage
@@ -161,6 +172,19 @@ async function handle(
       if (cart.error || fav.error)
         throw new Error("โหลดรายการที่บันทึกไม่สำเร็จ");
       return response({ cart: cart.data, favorites: fav.data });
+    }
+    if (req.method !== "GET") {
+      // Order, payment and message submissions get a tight per-client budget.
+      const guarded = sensitiveWrites.has(path[0]);
+      const wait = overLimit(
+        clientKey(req.headers) + ":" + (guarded ? path[0] : "write"),
+        guarded ? 20 : 600,
+      );
+      if (wait)
+        return Response.json(
+          { error: "ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่" },
+          { status: 429, headers: { ...privateHeaders, "Retry-After": String(wait) } },
+        );
     }
     let body: Record<string, any> = {};
     if (req.method === "POST") {

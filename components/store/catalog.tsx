@@ -209,6 +209,11 @@ export function Home() {
             กำลังแสดงสินค้าตัวอย่าง ยังไม่ใช่รายการสำหรับสั่งซื้อจริง
           </p>
         )}
+        {data.source === "unavailable" && (
+          <p className="alert error" role="alert">
+            ขออภัย ระบบสินค้าขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้งในอีกสักครู่
+          </p>
+        )}
         {error && <p className="alert error">{error}</p>}
         {busy ? (
           <div className="products" aria-label="กำลังโหลดสินค้า">

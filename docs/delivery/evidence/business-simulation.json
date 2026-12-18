@@ -10,13 +10,15 @@
     "awaitingPacking": 4,
     "shipped": 6,
     "completed": 34,
-    "refundedAfterDelivery": 5,
+    "refundedAfterDelivery": 4,
+    "partiallyRefunded": 1,
+    "partialRefundTotal": 105.3,
     "raceOrdersCancelled": 5
   },
   "money": {
-    "paidTotal": 19310.4,
-    "refundedTotal": 3513,
-    "net": 19310.4
+    "paidTotal": 19439.1,
+    "refundedTotal": 3385.8,
+    "net": 19439.1
   },
   "couponUse": {
     "PCT10": 5,
@@ -40,7 +42,7 @@
     },
     {
       "name": "admin price change is visible on the storefront product page",
-      "detail": "shopee-23690770744 → 230.5"
+      "detail": "shopee-23690770744 → 232"
     },
     {
       "name": "addresses saved for 10 buyers; invalid postcode refused",
@@ -83,8 +85,8 @@
       "detail": "4 full refunds after delivery (2 restocked, 2 not), 2 rejected, duplicate and foreign requests refused"
     },
     {
-      "name": "GAP partial refund",
-      "detail": "A refund request for part of an order refunds the whole order total (234); amount/items are ignored"
+      "name": "partial refunds",
+      "detail": "two partial refunds (58.5 + 46.8 of 234) keep the order paid; over-refund, zero, negative, repeat and restock-on-partial refused"
     },
     {
       "name": "10 reviews",
@@ -104,7 +106,7 @@
     },
     {
       "name": "money reconciliation",
-      "detail": "dashboard paid 19310.4 / refunded 3513 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match"
+      "detail": "dashboard paid 19439.1 / refunded 3385.8 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match"
     },
     {
       "name": "coupon limits hold in the final data",

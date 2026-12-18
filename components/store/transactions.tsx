@@ -405,6 +405,12 @@ export function OrderDetail({
             : ""}
         </p>
       )}
+      {o.payment_status === "paid" && Number(o.refunded_amount) > 0 && (
+        <p className="alert" role="status">
+          ร้านคืนเงินบางส่วนแล้ว {money(o.refunded_amount)} จากยอด{" "}
+          {money(o.total)}
+        </p>
+      )}
       {!admin && o.status === "shipped" && o.payment_status === "paid" && (
         <section className="panel stack">
           <h2>ได้รับสินค้าแล้วใช่ไหม?</h2>

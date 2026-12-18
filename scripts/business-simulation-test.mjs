@@ -241,18 +241,37 @@ for (const o of byK(30, 31)) {
 }
 await refused('returns', buyers[1].token, { order_id: ledger[40].id, reason: 'not mine', resolution: 'refund' }, 400);
 pass('returns', '4 full refunds after delivery (2 restocked, 2 not), 2 rejected, duplicate and foreign requests refused');
-// partial refund is not a feature of this system
+// partial refunds: two parts, never more than was paid, the rest then closes the order
 {
   const o = ledger[45];
-  await ok('returns', o.buyer.token, { order_id: o.id, reason: 'one item only', resolution: 'refund' });
-  const id = unwrap(await db.from('return_requests').select('id').eq('order_id', o.id).single()).id;
-  await ok('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'approved' } });
-  await ok('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: 1, items: [o.lines[0].product.id] } });
-  const row = unwrap(await db.from('orders').select('payment_status,total').eq('id', o.id).single());
-  assert.equal(row.payment_status, 'refunded');
-  o.payment = 'refunded';
-  results.push({ name: 'GAP partial refund', detail: 'A refund request for part of an order refunds the whole order total (' + row.total + '); amount/items are ignored' });
-  console.log('GAP  partial refund is not supported: the whole order is marked refunded');
+  const fileReturn = async () => {
+    await ok('returns', o.buyer.token, { order_id: o.id, reason: 'one item only', resolution: 'refund' });
+    const id = unwrap(await db.from('return_requests').select('id').eq('order_id', o.id).eq('status', 'requested').single()).id;
+    await ok('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'approved' } });
+    return id;
+  };
+  const stockOf = async () => unwrap(await db.from('products').select('stock,sold_count').eq('id', o.lines[0].product.id).single());
+  const before = await stockOf();
+  const first = money(o.total / 4), second = money(o.total / 5);
+  let id = await fileReturn();
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: money(o.total + 0.01) } }, 400);
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: 0 } }, 400);
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: '-5' } }, 400);
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: first, restock: true } }, 400);
+  await ok('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: first } });
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: first } }, 400);
+  let row = unwrap(await db.from('orders').select('payment_status,status,total,refunded_amount').eq('id', o.id).single());
+  assert.deepEqual([row.payment_status, row.status, money(row.refunded_amount)], ['paid', 'completed', first]);
+  id = await fileReturn();
+  await refused('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: money(o.total - first + 0.01) } }, 400);
+  await ok('admin/action', staff.token, { action: 'return', id, payload: { note: 'QA note', status: 'refunded', amount: second } });
+  row = unwrap(await db.from('orders').select('payment_status,refunded_amount').eq('id', o.id).single());
+  assert.deepEqual([row.payment_status, money(row.refunded_amount)], ['paid', money(first + second)]);
+  assert.deepEqual(await stockOf(), before, 'a partial refund leaves stock and sold counters alone');
+  const mine = (await ok('orders/' + o.id, o.buyer.token));
+  assert.equal(money(mine.data.refunded_amount), money(first + second), 'the buyer sees the refunded amount');
+  o.refunded = money(first + second);
+  pass('partial refunds', 'two partial refunds (' + first + ' + ' + second + ' of ' + o.total + ') keep the order paid; over-refund, zero, negative, repeat and restock-on-partial refused');
 }
 
 // reviews
@@ -354,8 +373,11 @@ pass('stock reconciliation', 'all 100 products: stock = ' + START + ' − units 
 const sum = (f) => money(ledger.filter(f).reduce((s, o) => s + o.total, 0)), count = (f) => ledger.filter(f).length;
 const dash = (await ok('admin/dashboard', staff.token)), s = dash.stats;
 const delta = (key) => money(Number(s[key]) - Number(dashBefore[key]));
+const partiallyRefunded = money(ledger.reduce((t, o) => t + (o.payment === 'paid' ? o.refunded ?? 0 : 0), 0));
 const expectedDash = {
-  orders: ledger.length, paidTotal: sum((o) => o.payment === 'paid'), refundedTotal: sum((o) => o.payment === 'refunded'),
+  orders: ledger.length,
+  paidTotal: money(sum((o) => o.payment === 'paid') - partiallyRefunded),
+  refundedTotal: money(sum((o) => o.payment === 'refunded') + partiallyRefunded),
   cancelled: count((o) => o.status === 'cancelled'), completed: count((o) => o.status === 'completed'),
   awaitingPayment: count((o) => o.status === 'pending'), toShip: count((o) => ['paid', 'packing'].includes(o.status)),
 };
@@ -394,7 +416,7 @@ console.log('ABSENT ' + absent.join(', '));
 
 const summary = {
   date: today, buyers: buyers.length, products: products.length, orders: ledger.length,
-  final: { cancelledByBuyer: 8, expired: 4, refundedBeforeShipment: 4, awaitingPacking: count((o) => o.status === 'paid'), shipped: count((o) => o.status === 'shipped'), completed: expectedDash.completed, refundedAfterDelivery: 5, raceOrdersCancelled: count((o) => o.k === 'race') },
+  final: { cancelledByBuyer: 8, expired: 4, refundedBeforeShipment: 4, awaitingPacking: count((o) => o.status === 'paid'), shipped: count((o) => o.status === 'shipped'), completed: expectedDash.completed, refundedAfterDelivery: 4, partiallyRefunded: 1, partialRefundTotal: partiallyRefunded, raceOrdersCancelled: count((o) => o.k === 'race') },
   money: { paidTotal: expectedDash.paidTotal, refundedTotal: expectedDash.refundedTotal, net: expectedDash.paidTotal },
   couponUse: Object.fromEntries(Object.entries(couponUse).map(([k, v]) => [k, v.length])), couponRefusals, unitsOutOfStock: units, results,
 };

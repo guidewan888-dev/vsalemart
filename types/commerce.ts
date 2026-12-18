@@ -56,5 +56,5 @@ export interface HomeData {
   categories: HomeCategory[];
   promotions: HomePromotion[];
   reviews: HomeReview[];
-  source: "supabase" | "demo";
+  source: "supabase" | "demo" | "unavailable";
 }

@@ -253,6 +253,10 @@ export function AuthForm({ mode }: { mode: string }) {
           },
         });
         if (r.error) throw r.error;
+        if (r.data.session) {
+          window.location.assign("/account");
+          return;
+        }
         setMessage("กรุณาตรวจสอบอีเมลเพื่อยืนยันการสมัครสมาชิก");
       } else {
         const r = await db.auth.signInWithPassword({ email, password });
