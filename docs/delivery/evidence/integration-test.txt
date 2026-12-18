@@ -1,0 +1,32 @@
+PASS draft, bank/VAT validation, shipping gates and public config
+PASS free-shipping threshold and VAT-exclusive totals
+PASS authoritative totals and inclusive VAT
+PASS stale total rejects and stock rolls back
+PASS owner-only bank instructions preserve account for an existing order
+PASS order placement and idempotent retry
+PASS duplicate lines cannot oversell and transaction rolls back
+PASS other customer isolation and admin authorization
+PASS cancellation restores stock once
+PASS submitted slip locks cancellation and duplicate upload
+PASS exact slip review after resubmission
+PASS payment approval, packing and required tracking
+PASS customer cannot self-approve wholesale access
+PASS approved organization receives server-side wholesale pricing
+PASS null commit flag cannot bypass stock reservation
+PASS accepted quotation uses server offer once
+PASS invoice issuance is idempotent and snapshots buyer/seller/items
+PASS invoice owner isolation
+PASS expiry releases unpaid stock exactly once
+PASS expiry cannot be invoked by customers
+PASS variant inventory and weight-based shipping reserve/restore together
+PASS variants cannot be bypassed at checkout
+PASS sold counter increases only for paid orders
+PASS coupon total/per-account limits, expiry, minimum spend, no negative total, entitlement returns on cancel
+PASS last unit sells once; negative stock is rejected by the database
+PASS only the owner confirms receipt, only after shipment, idempotently
+PASS reviews need a completed purchase, cannot repeat or self-publish; rating aggregates on publication
+PASS return state machine, single refund, optional restock, dashboard reconciles with orders
+PASS refund after payment and before shipment cancels, restocks and blocks fulfilment
+PASS expired order releases its quotation for another attempt
+PASS invariants: no negative stock, no negative totals, order totals equal their lines
+ALL COMMERCE INTEGRATION CHECKS PASSED

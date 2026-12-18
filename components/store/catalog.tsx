@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { ShoppingCart, Heart, Trash2, FileText } from "lucide-react";
 import { useStore, lineKey, databaseProduct } from "./provider";
@@ -118,9 +119,12 @@ export function Home() {
     <>
       <div className="hero">
         <div className="hero-main">
-          <img
+          <Image
             src="/images/vsale/hero-home.png"
             alt="อุปกรณ์การเรียนและเครื่องเขียน VSaleMart"
+            fill
+            priority
+            sizes="(max-width: 900px) 100vw, 820px"
           />
           <div className="hero-copy">
             <p className="eyebrow">READY FOR EVERY DAY</p>
@@ -275,9 +279,8 @@ export function Categories({
       {data.categories.map((c) => {
         const content = (
           <>
-          <img
+          <CategoryImage
             src={c.image.src}
-            alt=""
             style={
               compact
                 ? {}
@@ -316,6 +319,15 @@ export function Categories({
         );
       })}
     </div>
+  );
+}
+
+// Bundled artwork is resized and re-encoded by the framework; uploaded URLs load as given.
+function CategoryImage({ src, style }: { src: string; style: React.CSSProperties }) {
+  return src.startsWith("/") ? (
+    <Image src={src} alt="" width={200} height={200} sizes="100px" style={style} />
+  ) : (
+    <img src={src} alt="" loading="lazy" style={style} />
   );
 }
 
@@ -661,11 +673,18 @@ export function ProductDetail({
     [images, setImages] = useState<string[]>(
       initial
         ? [
-            initial.cover_image,
-            ...(initial.product_images ?? []).map(
-              (i: { url: string }) => i.url,
+            ...new Set<string>(
+              [
+                initial.cover_image,
+                ...[...(initial.product_images ?? [])]
+                  .sort(
+                    (a: { sort_order: number }, b: { sort_order: number }) =>
+                      a.sort_order - b.sort_order,
+                  )
+                  .map((i: { url: string }) => i.url),
+              ].filter(Boolean),
             ),
-          ].filter(Boolean)
+          ]
         : fallback
           ? [fallback.image.src]
           : [],
@@ -700,7 +719,9 @@ export function ProductDetail({
   if (busy) return <div className="skeleton" />;
   if (error) return <p className="alert error">{error}</p>;
   if (!product) return <Empty title="ไม่พบสินค้า" href="/products" />;
-  const variant = variants.find((v) => v.id === selected),
+  // A product imported with one unnamed option needs no choice from the shopper.
+  const chosen = selected || (variants.length === 1 ? variants[0].id : "");
+  const variant = variants.find((v) => v.id === chosen),
     price = variant?.price ?? product.price,
     stock = variant?.stock ?? product.stock;
   const canAdd = stock > 0 && (!variants.length || !!variant);
@@ -734,11 +755,11 @@ export function ProductDetail({
             </span>
           </div>
           <div className="stack">
-            {variants.length > 0 && (
+            {variants.length > 1 && (
               <label>
                 ตัวเลือกสินค้า
                 <select
-                  value={selected}
+                  value={chosen}
                   onChange={(e) => {
                     setSelected(e.target.value);
                     setQuantity(1);
@@ -747,7 +768,8 @@ export function ProductDetail({
                   <option value="">เลือกตัวเลือกสินค้า</option>
                   {variants.map((v) => (
                     <option key={v.id} value={v.id} disabled={v.stock === 0}>
-                      {v.name} · {money(v.price)} {v.stock === 0 ? "(หมด)" : ""}
+                      {v.name || "แบบมาตรฐาน"} · {money(v.price)}{" "}
+                      {v.stock === 0 ? "(หมด)" : ""}
                     </option>
                   ))}
                 </select>
@@ -767,7 +789,7 @@ export function ProductDetail({
                     { ...product, price, stock },
                     quantity,
                     variant?.id,
-                    variant?.name,
+                    variant?.name || undefined,
                   )
                 }
               >
@@ -819,7 +841,13 @@ export function ProductDetail({
 }
 function Reviews({ productId }: { productId: string }) {
   const [rows, setRows] = useState<
-    Array<{ id: string; rating: number; excerpt: string }>
+    Array<{
+      id: string;
+      rating: number;
+      excerpt: string;
+      author_initial?: string;
+      is_verified?: boolean;
+    }>
   >([]);
   useEffect(() => {
     fetch("/api/store/reviews?product=" + productId)
@@ -831,7 +859,16 @@ function Reviews({ productId }: { productId: string }) {
     <div className="stack">
       {rows.map((r) => (
         <div className="panel" key={r.id}>
-          <p>{"★".repeat(r.rating)}</p>
+          <p>
+            <span aria-label={`${r.rating} จาก 5 ดาว`}>
+              {"★".repeat(r.rating)}
+              {"☆".repeat(5 - r.rating)}
+            </span>{" "}
+            <span className="small muted">
+              {r.author_initial}
+              {r.is_verified ? " · ซื้อสินค้าแล้ว" : ""}
+            </span>
+          </p>
           <p>{r.excerpt}</p>
         </div>
       ))}

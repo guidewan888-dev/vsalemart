@@ -243,7 +243,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <Link href="/policies/privacy">ความเป็นส่วนตัว</Link>
               <Link href="/policies/terms">เงื่อนไขการซื้อสินค้า</Link>
               <Link href="/admin">เข้าสู่ระบบพนักงาน</Link>
-              <Link href="/design-system">ดีไซน์ซิสเต็มและรายการหน้า</Link>
             </div>
           </div>
           <div className="footer-bottom">

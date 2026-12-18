@@ -1,0 +1,39 @@
+
+> vsalemart@0.1.0 build
+> next build
+
+▲ Next.js 16.5.3 (Turbopack)
+- Environments: .env.local
+✓ Running next.config.ts took 240ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 1612ms
+  Running TypeScript ...
+  Finished TypeScript in 2.4s ...
+  Collecting page data using 11 workers ...
+  Generating static pages using 11 workers (0/6) ...
+  Generating static pages using 11 workers (1/6) 
+  Generating static pages using 11 workers (2/6) 
+  Generating static pages using 11 workers (4/6) 
+✓ Generating static pages using 11 workers (6/6) in 210ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /account
+├ ƒ /admin
+├ ƒ /api/cron/expire-orders
+├ ƒ /api/newsletter
+├ ƒ /api/products
+├ ƒ /api/products/[id]
+├ ƒ /api/store/[...path]
+├ ƒ /_not-found
+├ ƒ /[...path]
+├ ƒ /products/[slug]
+├ ○ /robots.txt
+└ ○ /sitemap.xml
+
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

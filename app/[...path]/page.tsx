@@ -19,6 +19,8 @@ function valid(path: string) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = "/" + (await params).path.join("/");
   const t = pages[p as keyof typeof pages];
+  if (!valid(p))
+    return { title: "ไม่พบหน้าที่ต้องการ", robots: { index: false, follow: false } };
   return {
     title: t?.[0] ?? "รายละเอียด",
     robots: {

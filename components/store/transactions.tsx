@@ -397,7 +397,36 @@ export function OrderDetail({
             </AsyncButton>
           </section>
         )}
-      {admin && ["paid", "packing", "shipped"].includes(o.status) && (
+      {o.payment_status === "refunded" && (
+        <p className="alert" role="status">
+          ร้านบันทึกการคืนเงินคำสั่งซื้อนี้แล้ว
+          {o.refunded_at
+            ? " เมื่อ " + new Date(o.refunded_at).toLocaleString("th-TH")
+            : ""}
+        </p>
+      )}
+      {!admin && o.status === "shipped" && o.payment_status === "paid" && (
+        <section className="panel stack">
+          <h2>ได้รับสินค้าแล้วใช่ไหม?</h2>
+          <p className="small muted">
+            ตรวจสอบสินค้าให้เรียบร้อยก่อนยืนยัน หากสินค้ามีปัญหา
+            ให้เลือกแจ้งคืนสินค้า / คืนเงินแทน
+          </p>
+          <div>
+            <AsyncButton
+              run={async () => {
+                if (window.confirm("ยืนยันว่าได้รับสินค้าครบถ้วนแล้ว?")) {
+                  await api("confirm-received", { id });
+                  reload();
+                }
+              }}
+            >
+              ยืนยันรับสินค้า
+            </AsyncButton>
+          </div>
+        </section>
+      )}
+      {admin && o.payment_status === "paid" && ["paid", "packing", "shipped"].includes(o.status) && (
         <section className="panel">
           <h2>ดำเนินการคำสั่งซื้อ</h2>
           <DataForm

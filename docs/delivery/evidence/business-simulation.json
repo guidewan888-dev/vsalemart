@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-18",
+  "buyers": 10,
+  "products": 100,
+  "orders": 65,
+  "final": {
+    "cancelledByBuyer": 8,
+    "expired": 4,
+    "refundedBeforeShipment": 4,
+    "awaitingPacking": 4,
+    "shipped": 6,
+    "completed": 34,
+    "refundedAfterDelivery": 5,
+    "raceOrdersCancelled": 5
+  },
+  "money": {
+    "paidTotal": 19310.4,
+    "refundedTotal": 3513,
+    "net": 19310.4
+  },
+  "couponUse": {
+    "PCT10": 5,
+    "FIX50": 7,
+    "LTD20": 2
+  },
+  "couponRefusals": 8,
+  "unitsOutOfStock": 156,
+  "results": [
+    {
+      "name": "accounts",
+      "detail": "1 staff + 10 buyers signed in through Supabase Auth"
+    },
+    {
+      "name": "store setup through the admin API",
+      "detail": "VAT 7% inclusive, flat shipping 40 free over 800"
+    },
+    {
+      "name": "catalogue",
+      "detail": "100 real products from the imported catalogue, stock set to 30 each"
+    },
+    {
+      "name": "admin price change is visible on the storefront product page",
+      "detail": "shopee-23690770744 → 230.5"
+    },
+    {
+      "name": "addresses saved for 10 buyers; invalid postcode refused",
+      "detail": ""
+    },
+    {
+      "name": "coupons created through the admin API",
+      "detail": "percent with per-account limit, fixed with minimum spend, fixed with total limit, expired"
+    },
+    {
+      "name": "60 orders placed through /api/store/checkout",
+      "detail": "subtotal, discount, shipping, VAT and total matched the script’s own arithmetic on every order; 8 over-limit/under-minimum coupon attempts refused; expired coupon, tampered total, negative quantity and another buyer’s address refused"
+    },
+    {
+      "name": "8 orders cancelled by their buyers (each cancelled twice to prove stock returns once)",
+      "detail": ""
+    },
+    {
+      "name": "4 unpaid orders expired by the scheduler endpoint; endpoint refuses callers without the secret",
+      "detail": ""
+    },
+    {
+      "name": "48 orders paid by uploaded slip and staff approval",
+      "detail": "3 slips rejected and resubmitted; stale slip cannot be approved; buyers cannot approve payments or cancel after submitting"
+    },
+    {
+      "name": "4 paid orders refunded before shipment",
+      "detail": "order closes as cancelled, stock returns, fulfilment is blocked, second refund refused"
+    },
+    {
+      "name": "40 orders packed and shipped",
+      "detail": "tracking number required and visible to the buyer; unshipped order cannot be confirmed"
+    },
+    {
+      "name": "34 orders confirmed received by their own buyers only",
+      "detail": ""
+    },
+    {
+      "name": "returns",
+      "detail": "4 full refunds after delivery (2 restocked, 2 not), 2 rejected, duplicate and foreign requests refused"
+    },
+    {
+      "name": "GAP partial refund",
+      "detail": "A refund request for part of an order refunds the whole order total (234); amount/items are ignored"
+    },
+    {
+      "name": "10 reviews",
+      "detail": "only for received orders, one per buyer and product, hidden until staff publish, product rating equals the average of published reviews"
+    },
+    {
+      "name": "isolation",
+      "detail": "another buyer sees no order, bank details, slip or invoice through the API or directly through the database; buyers cannot reach staff endpoints, mark orders paid or change prices"
+    },
+    {
+      "name": "real concurrency over HTTP",
+      "detail": "last unit: 1 of 2 simultaneous buyers; 3 units: 3 of 6; five simultaneous clicks with one key: 1 order; stock back to the start after cancelling"
+    },
+    {
+      "name": "stock reconciliation",
+      "detail": "all 100 products: stock = 30 − units in orders still holding goods (156 units out); sold counter = units in paid orders"
+    },
+    {
+      "name": "money reconciliation",
+      "detail": "dashboard paid 19310.4 / refunded 3513 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match"
+    },
+    {
+      "name": "coupon limits hold in the final data",
+      "detail": ""
+    },
+    {
+      "name": "notifications",
+      "detail": "buyers receive in-app notices for their own orders and returns only"
+    },
+    {
+      "name": "ABSENT marketplace modules",
+      "detail": "sellers, shops, commissions, wallets, withdrawals, settlements, payouts, disputes, chats — no API resource exists"
+    }
+  ]
+}

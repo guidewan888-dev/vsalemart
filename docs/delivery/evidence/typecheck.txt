@@ -1,0 +1,5 @@
+
+> vsalemart@0.1.0 typecheck
+> tsc --noEmit
+
+tsc exit 0

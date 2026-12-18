@@ -9,7 +9,7 @@ create table storage.buckets(id text primary key,name text,public boolean,file_s
 create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
 alter table storage.objects enable row level security;
 create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;`);
-for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql','20261209092626_complete_checkout_setup_and_payment_review.sql']){
+for(const name of ['20260907010000_create_commerce_schema.sql','20260907020000_add_shopee_catalog.sql','20260908010000_complete_commerce.sql','20261209091244_validate_store_checkout_setup.sql','20261209092626_complete_checkout_setup_and_payment_review.sql','20261218090000_delivery_hardening.sql','20261218100000_explicit_api_grants.sql']){
  const sql=(await readFile(new URL('../supabase/migrations/'+name,import.meta.url),'utf8')).replace('create extension if not exists pgcrypto;','');
  try{await db.exec(sql)}catch(e){console.error('Migration failed:',name,e.message);throw e}
 }
@@ -122,4 +122,130 @@ assert.equal(await scalar('select stock from product_variants where id=$1',[vid]
 await db.query('select cancel_store_order($1)',[variantOrder.id]);assert.equal(await scalar('select stock from product_variants where id=$1',[vid]),stock);assert.equal(await scalar('select stock from products where id=$1',[pid]),stock);
 console.log('PASS variant inventory and weight-based shipping reserve/restore together');
 await assert.rejects(preview(lines,'aeaeaeae-aeae-4eae-8eae-aeaeaeaeaeae'),/เลือกตัวเลือก/);console.log('PASS variants cannot be bypassed at checkout');
+
+// ---- Final-delivery regression checks (20261218090000_delivery_hardening.sql) ----
+const num=async(sql,args=[])=>Number(await scalar(sql,args));
+const uuid=n=>`${String(n).padStart(8,'0')}-0000-4000-8000-000000000000`;
+let keySeq=100;
+const buy=async(ls,{coupon='',commit=true,expected=null,address=aid}={})=>scalar("select store_checkout($1::jsonb,$2,$3,null,$4,$5,null,'',$6,$7)",[JSON.stringify(ls),address,sid,coupon,uuid(++keySeq),commit,expected]);
+await db.exec('reset role');
+const p2=await scalar("insert into products(name,slug,price,stock,is_demo) values('Notebook','notebook',100,5,false) returning id");
+const p3=await scalar("insert into products(name,slug,price,stock,is_demo) values('Last ruler','last-ruler',50,1,false) returning id");
+const otherAid=await scalar("insert into addresses(user_id,name,phone,address,province,postcode) values($1,'Other','0811111111','Other address','Bangkok','10200') returning id",[other]);
+const adminAid=await scalar("insert into addresses(user_id,name,phone,address,province,postcode) values($1,'Staff','0822222222','Staff address','Bangkok','10300') returning id",[admin]);
+
+// Sold counters follow confirmed payment only (order2 and invOrder were approved; cancelled/expired orders were not).
+assert.equal(await num('select sold_count from products where id=$1',[pid]),4);console.log('PASS sold counter increases only for paid orders');
+
+// Coupon entitlement
+await asUser(admin);
+await db.exec("insert into coupons(code,kind,amount,minimum_total,active,usage_limit,per_user_limit) values('LIMIT10','fixed',10,0,true,2,1),('ALL100','percent',100,0,true,null,null),('OLD5','fixed',5,0,true,null,null),('MIN500','fixed',50,500,true,null,null)");
+await db.exec("update coupons set ends_at=now()-interval '1 day' where code='OLD5'");
+await asUser(customer);
+const one=[{product_id:p2,quantity:1}];
+assert.equal((await buy(one,{coupon:'limit10',commit:false})).total,130);
+const couponOrder=await buy(one,{coupon:'LIMIT10',expected:130});assert.ok(couponOrder.id);
+await assert.rejects(buy(one,{coupon:'LIMIT10',expected:130}),/คุณใช้คูปองนี้ครบ/);
+await assert.rejects(buy(one,{coupon:'OLD5',commit:false}),/คูปองไม่ถูกต้อง/);
+await assert.rejects(buy(one,{coupon:'MIN500',commit:false}),/คูปองไม่ถูกต้อง/);
+const free=await buy(one,{coupon:'ALL100',commit:false});assert.equal(free.discount,100);assert.equal(free.total,40);assert.ok(free.total>=0);
+await asUser(other);
+const otherCoupon=await buy(one,{coupon:'LIMIT10',expected:130,address:otherAid});assert.ok(otherCoupon.id);
+await asUser(admin);
+await assert.rejects(buy(one,{coupon:'LIMIT10',expected:130,address:adminAid}),/ถูกใช้ครบจำนวนสิทธิ์/);
+assert.equal(await num('select stock from products where id=$1',[p2]),3);
+await asUser(customer);
+await db.query('select cancel_store_order($1)',[couponOrder.id]);
+const again=await buy(one,{coupon:'LIMIT10',expected:130});assert.ok(again.id);
+await db.exec('reset role');
+assert.equal(await num("select count(*) from orders where coupon_id is not null and status<>'cancelled'"),2);
+console.log('PASS coupon total/per-account limits, expiry, minimum spend, no negative total, entitlement returns on cancel');
+
+// Last unit cannot be sold twice and stock never goes negative
+const last=[{product_id:p3,quantity:1}];
+await asUser(customer);
+const winner=await buy(last,{expected:90});assert.ok(winner.id);
+await asUser(other);
+await assert.rejects(buy(last,{expected:90,address:otherAid}),/สต็อกไม่เพียงพอ/);
+assert.equal(await num('select stock from products where id=$1',[p3]),0);
+await db.exec('reset role');
+await assert.rejects(db.query('update products set stock=-1 where id=$1',[p3]),/check constraint/);
+console.log('PASS last unit sells once; negative stock is rejected by the database');
+
+// Customer confirms receipt
+await asUser(other);
+await assert.rejects(db.query('select confirm_store_order_received($1)',[order2.id]),/ไม่พบคำสั่งซื้อ/);
+await asUser(customer);
+await assert.rejects(db.query('select confirm_store_order_received($1)',[winner.id]),/หลังร้านจัดส่งแล้ว/);
+await db.query('select confirm_store_order_received($1)',[order2.id]);
+await db.query('select confirm_store_order_received($1)',[order2.id]);
+assert.equal(await scalar('select status from orders where id=$1',[order2.id]),'completed');
+assert.ok(await scalar('select completed_at from orders where id=$1',[order2.id]));
+console.log('PASS only the owner confirms receipt, only after shipment, idempotently');
+
+// Reviews: verified purchase, no duplicates, rating aggregation
+await db.query("insert into reviews(user_id,product_id,rating,excerpt,author_initial) values($1,$2,5,'Great pen','c')",[customer,pid]);
+await assert.rejects(db.query("insert into reviews(user_id,product_id,rating,excerpt,author_initial) values($1,$2,4,'Again','c')",[customer,pid]),/รีวิวสินค้านี้แล้ว/);
+await assert.rejects(db.query("insert into reviews(user_id,product_id,rating,excerpt,author_initial,is_published) values($1,$2,5,'Self publish','c',true)",[customer,p2]),/row-level security/);
+await asUser(other);
+await assert.rejects(db.query("insert into reviews(user_id,product_id,rating,excerpt,author_initial) values($1,$2,1,'Never bought','o')",[other,pid]),/row-level security/);
+assert.equal(await num('select review_count from products where id=$1',[pid]),0);
+await asUser(admin);
+await db.query('update reviews set is_published=true where user_id=$1 and product_id=$2',[customer,pid]);
+assert.equal(await scalar('select is_verified from reviews where user_id=$1 and product_id=$2',[customer,pid]),true);
+assert.equal(await num('select review_count from products where id=$1',[pid]),1);
+assert.equal(await num('select rating from products where id=$1',[pid]),5);
+console.log('PASS reviews need a completed purchase, cannot repeat or self-publish; rating aggregates on publication');
+
+// Returns and refunds
+await asUser(other);
+await assert.rejects(db.query("insert into return_requests(user_id,order_id,reason,resolution) values($1,$2,'Not mine','refund')",[other,order2.id]),/row-level security/);
+await asUser(customer);
+const ret=await scalar("insert into return_requests(user_id,order_id,reason,resolution) values($1,$2,'Damaged','refund') returning id",[customer,order2.id]);
+await assert.rejects(db.query("insert into return_requests(user_id,order_id,reason,resolution) values($1,$2,'Twice','refund')",[customer,order2.id]),/กำลังดำเนินการอยู่แล้ว/);
+await assert.rejects(db.query("select store_admin_action('return',$1,'{\"status\":\"refunded\",\"note\":\"self\"}')",[ret]),/ไม่มีสิทธิ์/);
+await asUser(admin);
+const act=(id,payload)=>db.query("select store_admin_action('return',$1,$2::jsonb)",[id,JSON.stringify(payload)]);
+await assert.rejects(act(ret,{status:'refunded',note:'skip approval'}),/เปลี่ยนสถานะคำขอนี้ไม่ได้/);
+await act(ret,{status:'approved',note:'Send it back'});
+const stockBefore=await num('select stock from products where id=$1',[pid]),soldBefore=await num('select sold_count from products where id=$1',[pid]);
+const paidBefore=Number((await scalar('select store_dashboard()')).stats.paidTotal);
+await act(ret,{status:'refunded',note:'Bank ref TEST-1',restock:true});
+assert.equal(await scalar('select payment_status from orders where id=$1',[order2.id]),'refunded');
+assert.equal(await scalar('select status from orders where id=$1',[order2.id]),'completed');
+assert.equal(await num('select stock from products where id=$1',[pid]),stockBefore+2);
+assert.equal(await num('select sold_count from products where id=$1',[pid]),soldBefore-2);
+await assert.rejects(act(ret,{status:'refunded',note:'again'}),/เปลี่ยนสถานะคำขอนี้ไม่ได้/);
+assert.equal(await num('select stock from products where id=$1',[pid]),stockBefore+2);
+const board=await scalar('select store_dashboard()');
+assert.equal(Number(board.stats.paidTotal),paidBefore-240);assert.equal(Number(board.stats.refundedTotal),240);
+assert.equal(Number(board.stats.paidTotal),await num("select coalesce(sum(total),0) from orders where payment_status='paid'"));
+assert.equal(Number(board.stats.orders),await num('select count(*) from orders'));
+await asUser(customer);
+await assert.rejects(db.query("insert into return_requests(user_id,order_id,reason,resolution) values($1,$2,'After refund','refund')",[customer,order2.id]),/row-level security|คืนเงินแล้ว/);
+await assert.rejects(db.query('select store_dashboard()'),/ไม่มีสิทธิ์/);
+console.log('PASS return state machine, single refund, optional restock, dashboard reconciles with orders');
+
+// Refund before shipment cancels the order and restores stock automatically
+const early=await scalar("insert into return_requests(user_id,order_id,reason,resolution) values($1,$2,'Changed my mind','refund') returning id",[customer,invOrder.id]);
+await asUser(admin);
+const stockEarly=await num('select stock from products where id=$1',[pid]);
+await act(early,{status:'approved',note:'OK'});await act(early,{status:'refunded',note:'Bank ref TEST-2'});
+assert.equal(await scalar('select status from orders where id=$1',[invOrder.id]),'cancelled');
+assert.equal(await num('select stock from products where id=$1',[pid]),stockEarly+2);
+await assert.rejects(db.query("select store_admin_action('order',$1,'{\"status\":\"packing\"}')",[invOrder.id]),/ไม่สามารถเปลี่ยนสถานะ/);
+console.log('PASS refund after payment and before shipment cancels, restocks and blocks fulfilment');
+
+// An expired order released its quotation
+assert.equal(await scalar('select status from quotes where id=$1',[qid]),'sent');
+console.log('PASS expired order releases its quotation for another attempt');
+
+// Database-wide invariants
+await db.exec('reset role');
+assert.equal(await num('select count(*) from products where stock<0'),0);
+assert.equal(await num('select count(*) from product_variants where stock<0'),0);
+assert.equal(await num('select count(*) from orders where total<0 or discount>subtotal'),0);
+assert.equal(await num('select count(*) from orders o where total<>subtotal-discount+shipping_fee and total<>subtotal-discount+shipping_fee+vat_amount'),0);
+assert.equal(await num('select count(*) from orders o where subtotal<>(select sum(unit_price*quantity) from order_items i where i.order_id=o.id)'),0);
+console.log('PASS invariants: no negative stock, no negative totals, order totals equal their lines');
 await db.close();console.log('ALL COMMERCE INTEGRATION CHECKS PASSED');

@@ -305,20 +305,56 @@ function DesignSystem() {
   );
 }
 function ReviewForm({ id }: { id: string }) {
-  const { data } = useData("orders/" + id);
+  const { data, busy, error } = useData("orders/" + id);
+  if (busy) return <div className="skeleton" />;
+  if (error) return <p className="alert error">{error}</p>;
+  const order = data?.data;
+  if (!order || order.status !== "completed")
+    return (
+      <Empty
+        title="ยังรีวิวไม่ได้"
+        description="รีวิวได้หลังยืนยันรับสินค้าและคำสั่งซื้อสำเร็จแล้ว"
+        href={"/account/orders/" + id}
+        label="กลับไปที่คำสั่งซื้อ"
+      />
+    );
+  const items: Row[] = (order.order_items ?? []).filter((i: Row) => i.product_id);
+  const names = Object.fromEntries(
+    items.map((i) => [
+      i.product_id,
+      i.product_name + (i.variant_name ? " · " + i.variant_name : ""),
+    ]),
+  );
   return (
     <div className="panel">
+      <p className="small muted" style={{ marginBottom: 16 }}>
+        รีวิวได้สินค้าละ 1 ครั้ง ร้านตรวจสอบก่อนเผยแพร่
+      </p>
       <DataForm
+        label="ส่งรีวิว"
         fields={[
           {
             key: "product_id",
             label: "สินค้าในคำสั่งซื้อ",
             type: "select",
-            options:
-              data?.data?.order_items?.map((i: Row) => i.product_id) ?? [],
+            options: Object.keys(names),
+            optionLabels: names,
             required: true,
           },
-          { key: "rating", label: "คะแนน 1–5", type: "number", required: true },
+          {
+            key: "rating",
+            label: "คะแนน",
+            type: "select",
+            options: ["5", "4", "3", "2", "1"],
+            optionLabels: {
+              "5": "★★★★★ ดีมาก",
+              "4": "★★★★ ดี",
+              "3": "★★★ พอใช้",
+              "2": "★★ ควรปรับปรุง",
+              "1": "★ ไม่พอใจ",
+            },
+            required: true,
+          },
           {
             key: "excerpt",
             label: "รีวิวสินค้า",

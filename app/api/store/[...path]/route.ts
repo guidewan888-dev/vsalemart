@@ -5,6 +5,28 @@ import { NextRequest } from "next/server";
 const privateHeaders = { "Cache-Control": "private, no-store" };
 const response = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: privateHeaders });
+// Only messages written for customers leave the server. Database and storage
+// internals (constraint names, SQL state, stack text) are logged, never returned.
+const databaseMessages: Record<string, string> = {
+  "23505": "มีรายการนี้อยู่แล้ว กรุณาตรวจสอบข้อมูลที่ซ้ำ",
+  "23503": "รายการที่อ้างถึงไม่มีอยู่หรือถูกใช้งานอยู่",
+  "23514": "ข้อมูลไม่ผ่านเงื่อนไขที่กำหนด กรุณาตรวจสอบอีกครั้ง",
+  "23502": "กรุณากรอกข้อมูลให้ครบ",
+  "22P02": "รูปแบบข้อมูลไม่ถูกต้อง",
+  "42501": "บัญชีนี้ไม่มีสิทธิ์ดำเนินการ",
+  PGRST116: "ไม่พบรายการ",
+};
+function publicMessage(e: unknown) {
+  const fallback = "ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง";
+  if (e instanceof SyntaxError) return "รูปแบบข้อมูลไม่ถูกต้อง";
+  const error = (typeof e === "object" && e ? e : {}) as { message?: unknown; code?: unknown };
+  const message = typeof error.message === "string" ? error.message : "";
+  const code = typeof error.code === "string" ? error.code : "";
+  // Messages raised deliberately (route validation or `raise exception`) are written in Thai.
+  if (/[\u0E00-\u0E7F]/.test(message) && (!code || code === "P0001")) return message.slice(0, 500);
+  console.error("Store API error", code, message);
+  return databaseMessages[code] ?? fallback;
+}
 async function handle(
   req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -40,11 +62,15 @@ async function handle(
       return response({ data });
     }
     if (req.method === "GET" && path[0] === "reviews") {
+      const product = req.nextUrl.searchParams.get("product") ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(product)) return response({ data: [] });
       const { data, error } = await db
         .from("reviews")
-        .select("id,rating,excerpt")
-        .eq("product_id", req.nextUrl.searchParams.get("product"))
-        .eq("is_published", true);
+        .select("id,rating,excerpt,author_initial,is_verified,created_at")
+        .eq("product_id", product)
+        .eq("is_published", true)
+        .order("created_at", { ascending: false })
+        .limit(50);
       if (error) throw error;
       return response({ data });
     }
@@ -187,6 +213,13 @@ async function handle(
         if (error) throw error;
         return response({ ok: true });
       }
+      if (path[0] === "confirm-received") {
+        const { error } = await db.rpc("confirm_store_order_received", {
+          order_ref: body.id,
+        });
+        if (error) throw error;
+        return response({ ok: true });
+      }
       if (path[0] === "submit-slip") {
         const { error } = await db.rpc("submit_store_slip", {
           order_ref: body.order_id,
@@ -317,25 +350,35 @@ async function handle(
         return response({ id: data.id });
       }
       if (path[0] === "returns") {
+        if (!["refund", "replacement"].includes(body.resolution))
+          throw new Error("กรุณาเลือกสิ่งที่ต้องการให้ร้านดำเนินการ");
         const { error } = await db.from("return_requests").insert({
           user_id: uid,
           order_id: body.order_id,
           reason: String(body.reason ?? "").slice(0, 2000),
           resolution: body.resolution,
         });
+        if (error?.code === "42501")
+          throw new Error("แจ้งคืนสินค้าได้เฉพาะคำสั่งซื้อของคุณที่ชำระเงินแล้ว");
         if (error) throw error;
         return response({ ok: true });
       }
       if (path[0] === "review") {
+        const rating = Number(body.rating);
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5)
+          throw new Error("กรุณาให้คะแนน 1–5 ดาว");
+        if (!String(body.excerpt ?? "").trim()) throw new Error("กรุณาเขียนรีวิว");
         const { error } = await db.from("reviews").insert({
           user_id: uid,
           product_id: body.product_id,
-          rating: Number(body.rating),
-          excerpt: String(body.excerpt ?? "").slice(0, 2000),
+          rating,
+          excerpt: String(body.excerpt ?? "").trim().slice(0, 2000),
           author_initial: auth.user.email?.slice(0, 1) ?? "ลูกค้า",
           is_verified: false,
           is_published: false,
         });
+        if (error?.code === "42501")
+          throw new Error("รีวิวได้เฉพาะสินค้าในคำสั่งซื้อที่สำเร็จแล้ว");
         if (error) throw error;
         return response({ ok: true });
       }
@@ -481,13 +524,7 @@ async function handle(
     }
     return response({ error: "ไม่รองรับคำสั่งนี้" }, 405);
   } catch (e) {
-    const message =
-      e instanceof Error
-        ? e.message
-        : typeof e === "object" && e && "message" in e
-          ? String(e.message)
-          : "ไม่สามารถดำเนินการได้";
-    return response({ error: message }, 400);
+    return response({ error: publicMessage(e) }, 400);
   }
 }
 export const GET = handle;

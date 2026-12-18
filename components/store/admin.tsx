@@ -109,14 +109,117 @@ export function AdminDashboard({ reports = false }: { reports?: boolean }) {
           <Empty title="ยังไม่มีคำสั่งซื้อ" />
         )}
       </section>
+      <div className="grid4">
+        {[
+          ["คำสั่งซื้อทั้งหมด", stats.orders ?? 0],
+          ["รอชำระเงิน", stats.awaitingPayment ?? 0],
+          ["สำเร็จ", stats.completed ?? 0],
+          ["ยกเลิก", stats.cancelled ?? 0],
+          ["ยอดคืนเงิน", money(stats.refundedTotal ?? 0)],
+          ["คำขอคืนสินค้าที่เปิดอยู่", stats.openReturns ?? 0],
+          ["ข้อความรอตอบ", stats.openTickets ?? 0],
+          ["สินค้าเหลือ ≤ 10 ชิ้น", stats.lowStock ?? 0],
+        ].map(([t, v]) => (
+          <div className="panel stat" key={t}>
+            <span className="small muted">{t}</span>
+            <strong>{v}</strong>
+          </div>
+        ))}
+      </div>
       {reports && (
-        <p className="alert">
-          ยอดรับชำระเป็นยอดคำสั่งซื้อที่ตรวจชำระแล้ว
-          การคืนเงินผ่านธนาคารต้องตรวจคู่กับรายการคืนเงินก่อนใช้ปิดบัญชี
-        </p>
+        <>
+          <section className="panel">
+            <div className="section-head">
+              <h2>ยอดขายรายวัน (90 วันล่าสุด)</h2>
+              <button
+                type="button"
+                className="btn ghost no-print"
+                disabled={!data?.daily?.length}
+                onClick={() => exportCsv(data?.daily ?? [])}
+              >
+                ส่งออก CSV
+              </button>
+            </div>
+            {data?.daily?.length ? (
+              <div className="tablewrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>วันที่</th>
+                      <th>คำสั่งซื้อ</th>
+                      <th>ยอดรับชำระ</th>
+                      <th>ยอดคืนเงิน</th>
+                      <th>ยกเลิก</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.daily.map((d: Row) => (
+                      <tr key={d.day}>
+                        <td>{new Date(d.day).toLocaleDateString("th-TH")}</td>
+                        <td>{d.orders}</td>
+                        <td>{money(d.paid)}</td>
+                        <td>{money(d.refunded)}</td>
+                        <td>{d.cancelled}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <Empty title="ยังไม่มีคำสั่งซื้อในช่วงนี้" />
+            )}
+          </section>
+          <section className="panel">
+            <h2>สินค้าขายดี (จากคำสั่งซื้อที่ชำระแล้ว)</h2>
+            {data?.topProducts?.length ? (
+              <div className="tablewrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>สินค้า</th>
+                      <th>จำนวน</th>
+                      <th>ยอดขาย</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.topProducts.map((p: Row) => (
+                      <tr key={p.name}>
+                        <td>{p.name}</td>
+                        <td>{p.quantity}</td>
+                        <td>{money(p.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <Empty title="ยังไม่มีข้อมูลยอดขาย" />
+            )}
+          </section>
+          <p className="alert">
+            ยอดรับชำระรวมเฉพาะคำสั่งซื้อที่ร้านตรวจยอดเงินเข้าแล้ว
+            คำสั่งซื้อที่บันทึกคืนเงินแล้วจะย้ายไปอยู่ในยอดคืนเงิน
+            ตัวเลขทั้งหมดคำนวณจากคำสั่งซื้อในระบบ ควรกระทบยอดกับรายการเดินบัญชีธนาคารก่อนปิดบัญชี
+          </p>
+        </>
       )}
     </div>
   );
+}
+function exportCsv(rows: Row[]) {
+  const lines = [
+    ["วันที่", "คำสั่งซื้อ", "ยอดรับชำระ", "ยอดคืนเงิน", "ยกเลิก"],
+    ...rows.map((d) => [d.day, d.orders, d.paid, d.refunded, d.cancelled]),
+  ];
+  // BOM keeps Thai headers readable when the file is opened in Excel.
+  const blob = new Blob(["\uFEFF" + lines.map((l) => l.join(",")).join("\r\n")], {
+    type: "text/csv;charset=utf-8",
+  });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "vsalemart-daily-sales.csv";
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 export function Inventory() {
   const [tab, setTab] = useState("products"),
@@ -413,6 +516,11 @@ export function AdminDetail({ name, id }: { name: string; id: string }) {
         type: "textarea",
         required: true,
       },
+      {
+        key: "restock",
+        label: "รับสินค้าคืนแล้ว สภาพพร้อมขาย — คืนเข้าสต็อก (ใช้เมื่อเลือก “คืนเงินแล้ว”)",
+        type: "checkbox",
+      },
     ];
   if (name === "support")
     fields = [
@@ -471,8 +579,9 @@ export function AdminDetail({ name, id }: { name: string; id: string }) {
           {name === "payments" && !slip && <p className="small muted">เปิดสลิปด้านบนก่อนบันทึกผลตรวจ</p>}
           {name === "returns" && (
             <p className="alert">
-              เลือก “คืนเงินแล้ว” หลังทำรายการโอนคืนจริง
-              และปรับสต็อกแยกหลังตรวจรับสินค้า
+              ลำดับ: อนุมัติ → คืนเงินแล้ว → ปิดเรื่อง · เลือก “คืนเงินแล้ว”
+              หลังโอนคืนจริงเท่านั้น ระบบจะบันทึกคำสั่งซื้อเป็นคืนเงินแล้วและหักออกจากยอดรับชำระ
+              หากยังไม่ได้จัดส่ง ระบบยกเลิกคำสั่งซื้อและคืนสต็อกให้อัตโนมัติ
             </p>
           )}
           {(name !== "payments" || slip) && <DataForm
