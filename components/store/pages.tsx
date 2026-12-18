@@ -30,6 +30,7 @@ import {
   AdminDetail,
   ProductManagement,
   PromotionManagement,
+  StaffManagement,
   ImportPage,
 } from "./admin";
 import { api } from "@/lib/store/client";
@@ -508,6 +509,7 @@ export function StorePage({
     else if (name === "inventory") inner = <Inventory />;
     else if (name === "import") inner = <ImportPage />;
     else if (name === "promotions") inner = <PromotionManagement />;
+    else if (name === "staff") inner = <StaffManagement />;
     else if (name === "products")
       inner =
         id === "new" ? (

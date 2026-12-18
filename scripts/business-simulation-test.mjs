@@ -49,7 +49,7 @@ async function login(prefix, staff = false) {
   if (staff) execFileSync('docker', ['exec', container, 'psql', '-U', 'postgres', '-qc', `insert into public.staff_members(user_id) values('${user.id}')`]);
   const client = createClient(url, anon, { auth: { persistSession: false } });
   const { session } = unwrap(await client.auth.signInWithPassword({ email, password }));
-  return { id: user.id, token: session.access_token, client };
+  return { id: user.id, email, token: session.access_token, client };
 }
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCWQAAAAASUVORK5CYII=', 'base64');
 
@@ -404,6 +404,23 @@ pass('coupon limits hold in the final data');
   const o = ledger[26], notes = (await ok('notifications', o.buyer.token)).data;
   assert.ok(notes.length > 0 && notes.every((n) => n.user_id === o.buyer.id));
   pass('notifications', 'buyers receive in-app notices for their own orders and returns only');
+}
+
+// staff are granted and revoked from the admin API
+{
+  const b = buyers[9], staffEmail = 'staff' + label + '@example.com';
+  await refused('admin/staff-change', b.token, { change: 'add', email: b.email }, 403);
+  await refused('admin/staff-change', staff.token, { change: 'add', email: 'nobody' + label + '@example.com' }, 400);
+  await refused('admin/staff-change', staff.token, { change: 'remove', email: staffEmail }, 400);
+  await refused('admin/staff-change', staff.token, { change: 'remove', email: b.email }, 400);
+  await ok('admin/staff-change', staff.token, { change: 'add', email: b.email.toUpperCase() });
+  await refused('admin/staff-change', staff.token, { change: 'add', email: b.email }, 400);
+  await ok('admin/dashboard', b.token);
+  const listed = (await ok('admin/staff-list', staff.token)).data;
+  assert.ok(listed.some((s) => s.email === b.email && !s.is_me) && listed.some((s) => s.email === staffEmail && s.is_me));
+  await ok('admin/staff-change', staff.token, { change: 'remove', email: b.email });
+  assert.equal((await call('admin/dashboard', b.token)).status, 403);
+  pass('staff management', 'grant and revoke by e-mail through the admin API; buyers, unknown e-mails, duplicates and self-removal refused; access follows membership immediately');
 }
 
 // marketplace modules are absent, not hidden

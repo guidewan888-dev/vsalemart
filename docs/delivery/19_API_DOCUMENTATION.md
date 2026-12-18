@@ -53,6 +53,7 @@
 | GET/POST | `/api/store/admin/settings` ✔ | ตั้งค่าร้าน |
 | POST | `/api/store/admin/action` ✔ | `{action, id, payload}` — `payment` (อนุมัติ/ปฏิเสธสลิป), `order` (packing/shipped/completed), `return` (ต้องมี `note`), `business`, `quote`, `inventory`, `support` |
 | POST | `/api/store/admin/issue-invoice` | ออกใบกำกับภาษี |
+| GET / POST | `/api/store/admin/staff-list` ✔, `/api/store/admin/staff-change` ✔ | รายชื่อพนักงาน · ให้/ถอนสิทธิ์ `{change: add\|remove, email}` (ถอนสิทธิ์ตัวเองไม่ได้) |
 | POST | `/api/store/admin/promotion-starter` | ติดธงโปรโมชันให้สินค้าขายดี 10 รายการ |
 | GET/POST | `/api/store/admin/<resource>[/id]` | `products` ✔, `variants` ✔, `wholesale`, `categories`, `shipping` ✔, `promotions` ✔ (= ตารางคูปอง), `content`, `reviews` ✔ (แก้ได้), `orders` ✔, `payments`, `shipments`, `customers`, `quotes`, `returns`, `support`, `staff`, `audit` (อ่านอย่างเดียว) |
 

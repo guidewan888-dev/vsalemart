@@ -1,7 +1,7 @@
 PASS accounts — 1 staff + 10 buyers signed in through Supabase Auth
 PASS store setup through the admin API — VAT 7% inclusive, flat shipping 40 free over 800
 PASS catalogue — 100 real products from the imported catalogue, stock set to 30 each
-PASS admin price change is visible on the storefront product page — shopee-23690770744 → 232
+PASS admin price change is visible on the storefront product page — shopee-23690770744 → 233.5
 PASS addresses saved for 10 buyers; invalid postcode refused
 PASS coupons created through the admin API — percent with per-account limit, fixed with minimum spend, fixed with total limit, expired
 PASS 60 orders placed through /api/store/checkout — subtotal, discount, shipping, VAT and total matched the script’s own arithmetic on every order; 8 over-limit/under-minimum coupon attempts refused; expired coupon, tampered total, negative quantity and another buyer’s address refused
@@ -17,8 +17,9 @@ PASS 10 reviews — only for received orders, one per buyer and product, hidden 
 PASS isolation — another buyer sees no order, bank details, slip or invoice through the API or directly through the database; buyers cannot reach staff endpoints, mark orders paid or change prices
 PASS real concurrency over HTTP — last unit: 1 of 2 simultaneous buyers; 3 units: 3 of 6; five simultaneous clicks with one key: 1 order; stock back to the start after cancelling
 PASS stock reconciliation — all 100 products: stock = 30 − units in orders still holding goods (156 units out); sold counter = units in paid orders
-PASS money reconciliation — dashboard paid 19439.1 / refunded 3385.8 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match
+PASS money reconciliation — dashboard paid 19439.1 / refunded 3387.3 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match
 PASS coupon limits hold in the final data
 PASS notifications — buyers receive in-app notices for their own orders and returns only
+PASS staff management — grant and revoke by e-mail through the admin API; buyers, unknown e-mails, duplicates and self-removal refused; access follows membership immediately
 ABSENT sellers, shops, commissions, wallets, withdrawals, settlements, payouts, disputes, chats
 ALL BUSINESS SIMULATION CHECKS PASSED

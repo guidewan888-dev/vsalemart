@@ -17,7 +17,7 @@
   },
   "money": {
     "paidTotal": 19439.1,
-    "refundedTotal": 3385.8,
+    "refundedTotal": 3387.3,
     "net": 19439.1
   },
   "couponUse": {
@@ -42,7 +42,7 @@
     },
     {
       "name": "admin price change is visible on the storefront product page",
-      "detail": "shopee-23690770744 → 232"
+      "detail": "shopee-23690770744 → 233.5"
     },
     {
       "name": "addresses saved for 10 buyers; invalid postcode refused",
@@ -106,7 +106,7 @@
     },
     {
       "name": "money reconciliation",
-      "detail": "dashboard paid 19439.1 / refunded 3385.8 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match"
+      "detail": "dashboard paid 19439.1 / refunded 3387.3 / 65 orders / 21 cancelled / 34 completed all equal the script ledger; every order row and its lines match"
     },
     {
       "name": "coupon limits hold in the final data",
@@ -115,6 +115,10 @@
     {
       "name": "notifications",
       "detail": "buyers receive in-app notices for their own orders and returns only"
+    },
+    {
+      "name": "staff management",
+      "detail": "grant and revoke by e-mail through the admin API; buyers, unknown e-mails, duplicates and self-removal refused; access follows membership immediately"
     },
     {
       "name": "ABSENT marketplace modules",

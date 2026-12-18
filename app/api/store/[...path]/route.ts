@@ -116,6 +116,11 @@ async function handle(
       if (r.error) throw r.error;
       return response(r.data);
     }
+    if (req.method === "GET" && admin && path[1] === "staff-list") {
+      const r = await db.rpc("store_staff_list");
+      if (r.error) throw r.error;
+      return response({ data: r.data });
+    }
     if (req.method === "GET" && admin && path[1] === "settings") {
       const { data, error } = await db
         .from("store_settings")
@@ -314,6 +319,14 @@ async function handle(
         const { data: issues, error: issuesError } = await db.rpc("store_settings_issues", { settings: merged });
         if (issuesError) throw issuesError;
         return response({ ok: true, issues });
+      }
+      if (admin && path[1] === "staff-change") {
+        const { error } = await db.rpc("store_staff_change", {
+          change: String(body.change ?? ""),
+          staff_email: String(body.email ?? ""),
+        });
+        if (error) throw error;
+        return response({ ok: true });
       }
       if (admin && path[1] === "promotion-starter") {
         const { data: candidates, error: candidateError } = await db

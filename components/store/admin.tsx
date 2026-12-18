@@ -602,6 +602,106 @@ export function AdminDetail({ name, id }: { name: string; id: string }) {
     </div>
   );
 }
+export function StaffManagement() {
+  const [email, setEmail] = useState(""),
+    [message, setMessage] = useState("");
+  const { data, error, busy, reload } = useData("admin/staff-list");
+  const staff: Row[] = data?.data ?? [];
+  return (
+    <div className="stack">
+      <p className="alert">
+        พนักงานทุกคนมีสิทธิ์จัดการร้านเท่ากัน
+        เพิ่มได้เฉพาะอีเมลที่สมัครสมาชิกและยืนยันอีเมลแล้ว
+      </p>
+      {error && <p className="alert error">{error}</p>}
+      {message && (
+        <p className="alert" role="status">
+          {message}
+        </p>
+      )}
+      <div className="panel stack">
+        <h2>เพิ่มพนักงาน</h2>
+        <label>
+          อีเมลของบัญชีสมาชิก
+          <input
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <AsyncButton
+          className="btn"
+          run={async () => {
+            setMessage("");
+            await api("admin/staff-change", { change: "add", email });
+            setMessage("เพิ่ม " + email.trim() + " เป็นพนักงานแล้ว");
+            setEmail("");
+            reload();
+          }}
+        >
+          ให้สิทธิ์พนักงาน
+        </AsyncButton>
+      </div>
+      <div className="panel">
+        <h2>พนักงานปัจจุบัน</h2>
+        {busy ? (
+          <div className="skeleton" />
+        ) : staff.length ? (
+          <div style={{ overflowX: "auto" }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>อีเมล</th>
+                  <th>ชื่อ</th>
+                  <th>ได้รับสิทธิ์เมื่อ</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {staff.map((s) => (
+                  <tr key={s.user_id}>
+                    <td>{s.email}</td>
+                    <td>{s.name ?? "-"}</td>
+                    <td>
+                      {s.created_at
+                        ? new Date(s.created_at).toLocaleDateString("th-TH")
+                        : "-"}
+                    </td>
+                    <td>
+                      {s.is_me ? (
+                        <span className="small muted">บัญชีของคุณ</span>
+                      ) : (
+                        <AsyncButton
+                          className="btn secondary"
+                          run={async () => {
+                            if (!confirm("ถอนสิทธิ์พนักงานของ " + s.email + " ?"))
+                              return;
+                            setMessage("");
+                            await api("admin/staff-change", {
+                              change: "remove",
+                              email: s.email,
+                            });
+                            setMessage("ถอนสิทธิ์ " + s.email + " แล้ว");
+                            reload();
+                          }}
+                        >
+                          ถอนสิทธิ์
+                        </AsyncButton>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty title="ยังไม่มีพนักงาน" />
+        )}
+      </div>
+    </div>
+  );
+}
 export function ProductManagement({ initialQ = "" }: { initialQ?: string }) {
   const [tab, setTab] = useState("products");
   return (
